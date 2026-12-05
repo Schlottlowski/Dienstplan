@@ -93,12 +93,14 @@ public sealed class ShiftPlanEngine
     {
         if (shift2Assignment?.StartIsManual == true)
             return shift2Assignment.ManualStart!.Value;
-
+        
         if (shift2Assignment == null)
-            return resolvedShift1End - TimeSpan.FromMinutes(30);
+            return resolvedShift1End == _settings.Shift1End
+                ? _settings.Shift2Start
+                : resolvedShift1End - TimeSpan.FromMinutes(30);
 
-        return shift2Assignment.StartIsManual
-            ? shift2Assignment.ManualStart!.Value
+        return resolvedShift1End == _settings.Shift1End
+            ? _settings.Shift2Start
             : resolvedShift1End - TimeSpan.FromMinutes(30);
     }
 

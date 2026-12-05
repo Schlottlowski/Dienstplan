@@ -11,6 +11,7 @@ public partial class Form1 : Form
     private readonly ToolStripButton _nextButton = new("Nächster Monat >");
     private readonly ToolStripButton _employeesButton = new("Mitarbeitende");
     private readonly ToolStripButton _dataFolderButton = new("Datenordner");
+    private readonly ToolStripButton _excelImportButton = new("Excel-Erstübernahme");
     private readonly ToolStripButton _saveButton = new("Speichern");
     private readonly List<Employee> _employees = new();
     private AppDatabase? _database;
@@ -40,6 +41,7 @@ public partial class Form1 : Form
         _toolbar.Items.Add(new ToolStripSeparator());
         _toolbar.Items.Add(_employeesButton);
         _toolbar.Items.Add(_dataFolderButton);
+        _toolbar.Items.Add(_excelImportButton);
         _toolbar.Items.Add(new ToolStripSeparator());
         _toolbar.Items.Add(_saveButton);
 
@@ -47,6 +49,7 @@ public partial class Form1 : Form
         _nextButton.Click += (_, _) => MoveMonth(1);
         _employeesButton.Click += (_, _) => OpenEmployees();
         _dataFolderButton.Click += (_, _) => ChooseDatabaseFolder();
+        _excelImportButton.Click += (_, _) => ImportFromExcel();
         _saveButton.Click += (_, _) => SaveMonth();
 
         _monthLabel.Font = new Font(Font.FontFamily, 14f, FontStyle.Bold);
@@ -296,6 +299,62 @@ public partial class Form1 : Form
         {
             LoadEmployees();
             LoadMonth();
+        }
+    }
+
+    private void ImportFromExcel()
+    {
+        if (_database == null)
+            return;
+
+        var importer = new ExcelInitialImporter(_database);
+        if (importer.HasAlreadyImported())
+        {
+            MessageBox.Show(
+                "Die Excel-Erstübernahme wurde bereits durchgeführt.",
+                "Dienstplan",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return;
+        }
+
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Bestehende Dienstplan-Arbeitsmappe wählen",
+            Filter = "Excel-Arbeitsmappen (*.xlsx;*.xlsm)|*.xlsx;*.xlsm",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        var confirmation = MessageBox.Show(
+            "Mitarbeitende, Ferien, Schulkinowochen und Einstellungen werden aus der Arbeitsmappe übernommen.\n" +
+            "Bereits eingetragene Schichten werden nicht importiert.\n\nFortfahren?",
+            "Excel-Erstübernahme",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Question);
+        if (confirmation != DialogResult.Yes)
+            return;
+
+        try
+        {
+            var result = importer.Import(dialog.FileName);
+            LoadEmployees();
+            LoadMonth();
+            MessageBox.Show(
+                $"{result.EmployeeCount} Mitarbeitende, {result.HolidayCount} Ferieneinträge " +
+                $"und {result.SchoolCinemaCount} Schulkinowochen wurden übernommen.",
+                "Excel-Erstübernahme",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                "Die Erstübernahme konnte nicht abgeschlossen werden:\n\n" + ex.Message,
+                "Excel-Erstübernahme",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
         }
     }
 

@@ -22,4 +22,8 @@ Die Desktop-Anwendung starten:
 dotnet run --project .\Dienstplan.App\Dienstplan.App.csproj
 ```
 
+Über „Excel-Erstübernahme“ kann die bestehende Arbeitsmappe einmalig eingelesen werden.
+Mitarbeitende, Ferien, Schulkinowochen und Einstellungen werden übernommen;
+bereits eingetragene Schichten werden nicht importiert.
+
 Lokale Datenbanken und Build-Artefakte werden nicht versioniert.

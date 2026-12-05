@@ -35,6 +35,8 @@ public sealed class DienstplanSettings
 
 public sealed record SchoolCinemaPeriod(DateOnly From, DateOnly To);
 
+public sealed record Holiday(string Name, DateOnly From, DateOnly To, bool Manual);
+
 public sealed class ShiftAssignment
 {
     public DateOnly Date { get; init; }

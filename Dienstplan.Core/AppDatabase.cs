@@ -86,7 +86,36 @@ public sealed class AppDatabase : IDisposable
                 date_from TEXT NOT NULL,
                 date_to TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS app_metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
             """;
+        command.ExecuteNonQuery();
+    }
+
+    public bool HasInitialExcelImport()
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText =
+            "SELECT COUNT(*) FROM app_metadata WHERE key = 'initial_excel_import' AND value = 'completed';";
+        return Convert.ToInt64(command.ExecuteScalar()) != 0;
+    }
+
+    public void MarkInitialExcelImportCompleted(string sourcePath)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO app_metadata (key, value)
+            VALUES ('initial_excel_import', 'completed')
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+
+            INSERT INTO app_metadata (key, value)
+            VALUES ('initial_excel_import_source', $source)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+            """;
+        command.Parameters.AddWithValue("$source", sourcePath);
         command.ExecuteNonQuery();
     }
 
@@ -290,5 +319,57 @@ public sealed class AppDatabase : IDisposable
         command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
         command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
         command.ExecuteNonQuery();
+    }
+
+    public IReadOnlyList<Holiday> LoadHolidays(DateOnly? from = null, DateOnly? to = null)
+    {
+        var holidays = new List<Holiday>();
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT name, date_from, date_to, manual
+            FROM holidays
+            WHERE ($from IS NULL OR date_to >= $from)
+              AND ($to IS NULL OR date_from <= $to)
+            ORDER BY date_from, name;
+            """;
+        command.Parameters.AddWithValue("$from", from.HasValue ? from.Value.ToString("yyyy-MM-dd") : DBNull.Value);
+        command.Parameters.AddWithValue("$to", to.HasValue ? to.Value.ToString("yyyy-MM-dd") : DBNull.Value);
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            holidays.Add(new Holiday(
+                reader.GetString(0),
+                DateOnly.ParseExact(reader.GetString(1), "yyyy-MM-dd"),
+                DateOnly.ParseExact(reader.GetString(2), "yyyy-MM-dd"),
+                reader.GetInt32(3) != 0));
+        }
+        return holidays;
+    }
+
+    public IReadOnlyList<SchoolCinemaPeriod> LoadSchoolCinemaPeriods(
+        DateOnly? from = null,
+        DateOnly? to = null)
+    {
+        var periods = new List<SchoolCinemaPeriod>();
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT date_from, date_to
+            FROM school_cinema_periods
+            WHERE ($from IS NULL OR date_to >= $from)
+              AND ($to IS NULL OR date_from <= $to)
+            ORDER BY date_from;
+            """;
+        command.Parameters.AddWithValue("$from", from.HasValue ? from.Value.ToString("yyyy-MM-dd") : DBNull.Value);
+        command.Parameters.AddWithValue("$to", to.HasValue ? to.Value.ToString("yyyy-MM-dd") : DBNull.Value);
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            periods.Add(new SchoolCinemaPeriod(
+                DateOnly.ParseExact(reader.GetString(0), "yyyy-MM-dd"),
+                DateOnly.ParseExact(reader.GetString(1), "yyyy-MM-dd")));
+        }
+        return periods;
     }
 }
