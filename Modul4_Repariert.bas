@@ -42,6 +42,24 @@ Private Function FindeMitarbeiter(ByVal ws As Worksheet, _
     Next c
 End Function
 
+Private Function FesterMitarbeiterSlot(ByVal ID As String) As Long
+    Select Case UCase$(Trim$(ID))
+        Case "MA001": FesterMitarbeiterSlot = 2
+        Case "MA002": FesterMitarbeiterSlot = 5
+        Case "MA003": FesterMitarbeiterSlot = 8
+        Case "MA004": FesterMitarbeiterSlot = 11
+        Case "MA005": FesterMitarbeiterSlot = 14
+        Case "MA006": FesterMitarbeiterSlot = 17
+        Case "MA007": FesterMitarbeiterSlot = 20
+        Case "MA008": FesterMitarbeiterSlot = 23
+        Case "MA009": FesterMitarbeiterSlot = 26
+        Case "MA010": FesterMitarbeiterSlot = 29
+        Case "MA011": FesterMitarbeiterSlot = 32
+        Case "MA012": FesterMitarbeiterSlot = 35
+        Case "MA013": FesterMitarbeiterSlot = 38
+    End Select
+End Function
+
 Private Sub PruefeMitarbeiterliste()
     Dim t As ListObject, Zeile As ListRow
     Dim IDs As Object
@@ -120,7 +138,7 @@ End Sub
 Private Sub BereinigeDoppelteMitarbeiter(ByVal ws As Worksheet)
     Dim IDs As Object
     Dim c As Variant, ID As String
-    Dim Eingaben As Range, Kopfzelle As Range
+    Dim Kopfzelle As Range
 
     Set IDs = CreateObject("Scripting.Dictionary")
     IDs.CompareMode = vbTextCompare
@@ -129,9 +147,7 @@ Private Sub BereinigeDoppelteMitarbeiter(ByVal ws As Worksheet)
         ID = Trim$(CStr(ws.Cells(IDZEILE, CLng(c)).Value2))
 
         If IDs.Exists(ID) Then
-            Set Eingaben = ws.Range(ws.Cells(3, CLng(c)), _
-                                    ws.Cells(33, CLng(c) + 1))
-            If Application.CountA(Eingaben) > 0 Then
+            If HatMitarbeitereingaben(ws, CLng(c)) Then
                 Err.Raise vbObjectError + 503, , _
                     "Die Mitarbeiter-ID " & Mid$(ID, 4) & _
                     " ist in " & ws.Name & " mehrfach zugeordnet und " & _
@@ -154,18 +170,38 @@ Private Sub BereinigeDoppelteMitarbeiter(ByVal ws As Worksheet)
     Next c
 End Sub
 
+Private Function HatMitarbeitereingaben(ByVal ws As Worksheet, _
+                                        ByVal ErsteSpalte As Long) As Boolean
+    Dim Zelle As Range, Wert As Variant
+    Dim Eingaben As Range
+
+    Set Eingaben = ws.Range(ws.Cells(3, ErsteSpalte), _
+                            ws.Cells(33, ErsteSpalte + 1))
+
+    For Each Zelle In Eingaben.Cells
+        If Not Zelle.HasFormula Then
+            Wert = Zelle.Value2
+            If IsError(Wert) Then
+                HatMitarbeitereingaben = True
+                Exit Function
+            ElseIf Len(Trim$(CStr(Wert))) > 0 Then
+                HatMitarbeitereingaben = True
+                Exit Function
+            End If
+        End If
+    Next Zelle
+End Function
+
 Private Function NeuerMitarbeiter(ByVal ws As Worksheet, _
                                   ByVal ID As String) As Long
     Dim c As Long
     Dim Frei As Long
-    Dim Bereich As Range, Eingaben As Range
+    Dim Bereich As Range
 
     ' Einmal vergebene IDs bleiben ihrem Block zugeordnet.
     For c = 20 To 38 Step 3
         If Len(CStr(ws.Cells(IDZEILE, c).Value2)) = 0 Then
-            Set Eingaben = ws.Range(ws.Cells(3, c), _
-                                    ws.Cells(33, c + 2))
-            If Application.CountA(Eingaben) = 0 Then
+            If Not HatMitarbeitereingaben(ws, c) Then
                 Set Bereich = ws.Range(ws.Cells(2, c), _
                                        ws.Cells(IDZEILE, c + 2))
                 Bereich.FormatConditions.Delete
@@ -255,7 +291,7 @@ Private Sub KopiereRegelformat(ByVal Quelle As FormatCondition, _
     Ziel.Font.Color = Quelle.Font.Color
 End Sub
 
-Private Sub ErsetzeStartzeitregel(ByVal Regel As FormatCondition, _
+Private Sub ErsetzeRegelJeBereich(ByVal Regel As FormatCondition, _
                                   ByVal Formel As String)
     Dim Bereiche As New Collection, NeueRegeln As New Collection
     Dim Teil As Range, Neu As FormatCondition
@@ -293,13 +329,13 @@ Fehler:
         Neu.Delete
     Next Neu
     On Error GoTo 0
-    Err.Raise Fehlernummer, "ErsetzeStartzeitregel", Fehlerbeschreibung
+    Err.Raise Fehlernummer, "ErsetzeRegelJeBereich", Fehlerbeschreibung
 End Sub
 
 Private Sub AktualisiereSummenUndRegeln(ByVal ws As Worksheet, _
                                         ByRef Arbeitsschritt As String)
     Dim Spalten As Collection
-    Dim Startregeln As New Collection
+    Dim Startregeln As New Collection, Mindestregeln As New Collection
     Dim c As Variant, Bereich As Range, Regel As FormatCondition
     Dim Tagessumme As Range, TagessummenBezug As String
     Dim Stunden As String, Starts As String, Abwesenheit As String
@@ -347,15 +383,29 @@ Private Sub AktualisiereSummenUndRegeln(ByVal ws As Worksheet, _
             f = Regel.Formula1
 
             If InStr(1, f, "Mindest_Std", vbTextCompare) > 0 Then
-                Arbeitsschritt = "Mindeststundenregel in " & ws.Name & " anpassen"
-                Formel = "=AND($A3<>"""",(N(" & TagessummenBezug & ")" & _
-                         Abwesenheit & ")<Mindest_Std)"
-                Regel.Modify Type:=xlExpression, Formula1:=Formel
+                Mindestregeln.Add Regel
 
             ElseIf InStr(1, f, "$B3&$E3&", vbTextCompare) > 0 Then
                 Startregeln.Add Regel
             End If
         End If
+    Next Regel
+
+    For Each Regel In Mindestregeln
+        f = Regel.Formula1
+        If InStr(1, f, "=7", vbTextCompare) > 0 Then
+            s = "=7"
+        ElseIf InStr(1, f, "=6", vbTextCompare) > 0 Then
+            s = "=6"
+        Else
+            s = "<=5"
+        End If
+
+        Formel = "=AND($A3<>"""",WEEKDAY($A3,2)" & s & ",(N(" & _
+                 TagessummenBezug & ")" & Abwesenheit & ")<Mindest_Std)"
+        Arbeitsschritt = "Mindeststundenregel in " & ws.Name & _
+                         " je Bereich neu erstellen"
+        ErsetzeRegelJeBereich Regel, Formel
     Next Regel
 
     For Each Regel In Startregeln
@@ -372,7 +422,7 @@ Private Sub AktualisiereSummenUndRegeln(ByVal ws As Worksheet, _
 
         Arbeitsschritt = "Startzeitregel in " & ws.Name & _
                          " je Bereich neu erstellen"
-        ErsetzeStartzeitregel Regel, Formel
+        ErsetzeRegelJeBereich Regel, Formel
     Next Regel
 
     For Each c In Spalten
@@ -484,8 +534,20 @@ Public Sub MitarbeiterAnwenden()
                     Zeile.Range.Cells(1, 3).Value2)), _
                     "Ja", vbTextCompare) = 0)
 
-                c = FindeMitarbeiter(ws, ID)
-                If c = 0 Then c = NeuerMitarbeiter(ws, ID)
+                c = FesterMitarbeiterSlot(ID)
+                If c > 0 Then
+                    Arbeitsschritt = "Feste Mitarbeiterzuordnung " & ID & _
+                                     " in " & ws.Name & " pruefen"
+                    If StrComp(Trim$(CStr(ws.Cells(IDZEILE, c).Value2)), _
+                               "MA|" & ID, vbTextCompare) <> 0 Then
+                        Err.Raise vbObjectError + 504, , _
+                            "Die feste Zuordnung fuer " & ID & _
+                            " fehlt in " & ws.Name & "."
+                    End If
+                Else
+                    c = FindeMitarbeiter(ws, ID)
+                    If c = 0 Then c = NeuerMitarbeiter(ws, ID)
+                End If
 
                 ws.Cells(2, c).Value2 = Name
                 ws.Range(ws.Columns(c), ws.Columns(c + 2)).Hidden = Not Aktiv
