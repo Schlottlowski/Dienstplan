@@ -27,3 +27,6 @@ Mitarbeitende, Ferien, Schulkinowochen und Einstellungen werden übernommen;
 bereits eingetragene Schichten werden nicht importiert.
 
 Lokale Datenbanken und Build-Artefakte werden nicht versioniert.
+
+Die priorisierten weiteren Arbeiten sind in
+[NÄCHSTE_SCHRITTE.md](./NÄCHSTE_SCHRITTE.md) dokumentiert.
