@@ -16,4 +16,10 @@ Tests ausfuehren:
 dotnet test .\Dienstplan.sln
 ```
 
+Die Desktop-Anwendung starten:
+
+```powershell
+dotnet run --project .\Dienstplan.App\Dienstplan.App.csproj
+```
+
 Lokale Datenbanken und Build-Artefakte werden nicht versioniert.
