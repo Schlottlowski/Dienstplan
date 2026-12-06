@@ -37,6 +37,29 @@ public sealed record SchoolCinemaPeriod(DateOnly From, DateOnly To);
 
 public sealed record Holiday(string Name, DateOnly From, DateOnly To, bool Manual);
 
+public sealed class SpecialEvent
+{
+    public string SourceKey { get; init; } = "";
+    public int SourceRow { get; init; }
+    public int PresentationIndex { get; init; }
+    public DateOnly Date { get; set; }
+    public TimeSpan? StartTime { get; set; }
+    public TimeSpan? ImportedStartTime { get; set; }
+    public bool StartTimeIsManual { get; set; }
+    public string Kind { get; set; } = "";
+    public string Cinema { get; set; } = "";
+    public string Film35 { get; set; } = "";
+    public string Price { get; set; } = "";
+    public string Visitors { get; set; } = "";
+    public string Contact { get; set; } = "";
+    public string Remarks { get; set; } = "";
+}
+
+public sealed record SpecialEventImportResult(
+    int ImportedCount,
+    int ConflictCount,
+    IReadOnlyList<SpecialEvent> ConflictEvents);
+
 public sealed class ShiftAssignment
 {
     public DateOnly Date { get; init; }
@@ -51,6 +74,12 @@ public sealed class ShiftAssignment
     public TimeSpan Start => ManualStart ?? throw new InvalidOperationException("The resolved start must be provided by the planning engine.");
     public TimeSpan End => ManualEnd ?? throw new InvalidOperationException("The resolved end must be provided by the planning engine.");
 }
+
+public sealed record EmployeeDayAssignment(
+    DateOnly Date,
+    string EmployeeId,
+    ShiftType? Shift,
+    AssignmentKind Kind);
 
 public sealed record ResolvedShift(
     DateOnly Date,

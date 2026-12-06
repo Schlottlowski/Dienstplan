@@ -72,6 +72,15 @@ public sealed class AppDatabase : IDisposable
                 FOREIGN KEY (employee_id) REFERENCES employees(id)
             );
 
+            CREATE TABLE IF NOT EXISTS employee_day_assignments (
+                date TEXT NOT NULL,
+                employee_id TEXT NOT NULL,
+                shift INTEGER,
+                kind INTEGER NOT NULL,
+                PRIMARY KEY (date, employee_id),
+                FOREIGN KEY (employee_id) REFERENCES employees(id)
+            );
+
             CREATE TABLE IF NOT EXISTS holidays (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
@@ -91,8 +100,43 @@ public sealed class AppDatabase : IDisposable
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS special_events (
+                source_key TEXT NOT NULL,
+                presentation_index INTEGER NOT NULL,
+                source_row INTEGER NOT NULL,
+                event_date TEXT NOT NULL,
+                start_time_ticks INTEGER,
+                imported_start_time_ticks INTEGER,
+                start_time_is_manual INTEGER NOT NULL DEFAULT 0,
+                kind TEXT NOT NULL DEFAULT '',
+                cinema TEXT NOT NULL DEFAULT '',
+                film35 TEXT NOT NULL DEFAULT '',
+                price TEXT NOT NULL DEFAULT '',
+                visitors TEXT NOT NULL DEFAULT '',
+                contact TEXT NOT NULL DEFAULT '',
+                remarks TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (source_key, presentation_index)
+            );
             """;
         command.ExecuteNonQuery();
+
+        using var migration = _connection.CreateCommand();
+        migration.CommandText = """
+            INSERT OR IGNORE INTO employee_day_assignments (date, employee_id, shift, kind)
+            SELECT date, employee_id, shift, kind
+            FROM shifts
+            WHERE employee_id IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM app_metadata
+                  WHERE key = 'employee_day_assignments_migrated'
+              );
+
+            INSERT INTO app_metadata (key, value)
+            VALUES ('employee_day_assignments_migrated', 'true')
+            ON CONFLICT(key) DO NOTHING;
+            """;
+        migration.ExecuteNonQuery();
     }
 
     public bool HasInitialExcelImport()
@@ -292,6 +336,200 @@ public sealed class AppDatabase : IDisposable
             });
         }
         return shifts;
+    }
+
+    public IReadOnlyList<EmployeeDayAssignment> LoadEmployeeDayAssignments(
+        DateOnly? from = null,
+        DateOnly? to = null)
+    {
+        var assignments = new List<EmployeeDayAssignment>();
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT date, employee_id, shift, kind
+            FROM employee_day_assignments
+            WHERE ($from IS NULL OR date >= $from)
+              AND ($to IS NULL OR date <= $to)
+            ORDER BY date, employee_id;
+            """;
+        command.Parameters.AddWithValue("$from", from.HasValue ? from.Value.ToString("yyyy-MM-dd") : DBNull.Value);
+        command.Parameters.AddWithValue("$to", to.HasValue ? to.Value.ToString("yyyy-MM-dd") : DBNull.Value);
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            assignments.Add(new EmployeeDayAssignment(
+                DateOnly.ParseExact(reader.GetString(0), "yyyy-MM-dd"),
+                reader.GetString(1),
+                reader.IsDBNull(2) ? null : (ShiftType)reader.GetInt32(2),
+                (AssignmentKind)reader.GetInt32(3)));
+        }
+        return assignments;
+    }
+
+    public void ReplaceEmployeeDayAssignments(
+        DateOnly from,
+        DateOnly to,
+        IEnumerable<EmployeeDayAssignment> assignments)
+    {
+        var values = assignments
+            .Where(assignment => assignment.Date >= from && assignment.Date <= to)
+            .ToArray();
+        using var transaction = _connection.BeginTransaction();
+
+        using (var delete = _connection.CreateCommand())
+        {
+            delete.Transaction = transaction;
+            delete.CommandText = """
+                DELETE FROM employee_day_assignments
+                WHERE date >= $from AND date <= $to;
+                """;
+            delete.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
+            delete.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+            delete.ExecuteNonQuery();
+        }
+
+        using (var insert = _connection.CreateCommand())
+        {
+            insert.Transaction = transaction;
+            insert.CommandText = """
+                INSERT INTO employee_day_assignments (date, employee_id, shift, kind)
+                VALUES ($date, $employeeId, $shift, $kind);
+                """;
+            var dateParameter = insert.Parameters.Add("$date", SqliteType.Text);
+            var employeeParameter = insert.Parameters.Add("$employeeId", SqliteType.Text);
+            var shiftParameter = insert.Parameters.Add("$shift", SqliteType.Integer);
+            var kindParameter = insert.Parameters.Add("$kind", SqliteType.Integer);
+
+            foreach (var assignment in values)
+            {
+                dateParameter.Value = assignment.Date.ToString("yyyy-MM-dd");
+                employeeParameter.Value = assignment.EmployeeId;
+                shiftParameter.Value = assignment.Shift.HasValue
+                    ? (int)assignment.Shift.Value
+                    : DBNull.Value;
+                kindParameter.Value = (int)assignment.Kind;
+                insert.ExecuteNonQuery();
+            }
+        }
+
+        transaction.Commit();
+    }
+
+    public string? GetMetadata(string key)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT value FROM app_metadata WHERE key = $key;";
+        command.Parameters.AddWithValue("$key", key);
+        return command.ExecuteScalar() as string;
+    }
+
+    public void SetMetadata(string key, string value)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO app_metadata (key, value)
+            VALUES ($key, $value)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+            """;
+        command.Parameters.AddWithValue("$key", key);
+        command.Parameters.AddWithValue("$value", value);
+        command.ExecuteNonQuery();
+    }
+
+    public void SaveSpecialEvent(SpecialEvent specialEvent)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO special_events (
+                source_key, presentation_index, source_row, event_date,
+                start_time_ticks, imported_start_time_ticks, start_time_is_manual,
+                kind, cinema, film35, price, visitors, contact, remarks
+            ) VALUES (
+                $sourceKey, $presentationIndex, $sourceRow, $date,
+                $startTime, $importedStartTime, $startManual,
+                $kind, $cinema, $film35, $price, $visitors, $contact, $remarks
+            )
+            ON CONFLICT(source_key, presentation_index) DO UPDATE SET
+                source_row = excluded.source_row,
+                event_date = excluded.event_date,
+                start_time_ticks = excluded.start_time_ticks,
+                imported_start_time_ticks = excluded.imported_start_time_ticks,
+                start_time_is_manual = excluded.start_time_is_manual,
+                kind = excluded.kind,
+                cinema = excluded.cinema,
+                film35 = excluded.film35,
+                price = excluded.price,
+                visitors = excluded.visitors,
+                contact = excluded.contact,
+                remarks = excluded.remarks;
+            """;
+        command.Parameters.AddWithValue("$sourceKey", specialEvent.SourceKey);
+        command.Parameters.AddWithValue("$presentationIndex", specialEvent.PresentationIndex);
+        command.Parameters.AddWithValue("$sourceRow", specialEvent.SourceRow);
+        command.Parameters.AddWithValue("$date", specialEvent.Date.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$startTime", specialEvent.StartTime.HasValue ? specialEvent.StartTime.Value.Ticks : DBNull.Value);
+        command.Parameters.AddWithValue("$importedStartTime", specialEvent.ImportedStartTime.HasValue ? specialEvent.ImportedStartTime.Value.Ticks : DBNull.Value);
+        command.Parameters.AddWithValue("$startManual", specialEvent.StartTimeIsManual ? 1 : 0);
+        command.Parameters.AddWithValue("$kind", specialEvent.Kind);
+        command.Parameters.AddWithValue("$cinema", specialEvent.Cinema);
+        command.Parameters.AddWithValue("$film35", specialEvent.Film35);
+        command.Parameters.AddWithValue("$price", specialEvent.Price);
+        command.Parameters.AddWithValue("$visitors", specialEvent.Visitors);
+        command.Parameters.AddWithValue("$contact", specialEvent.Contact);
+        command.Parameters.AddWithValue("$remarks", specialEvent.Remarks);
+        command.ExecuteNonQuery();
+    }
+
+    public IReadOnlyList<SpecialEvent> LoadSpecialEvents(DateOnly? from = null, DateOnly? to = null)
+    {
+        var events = new List<SpecialEvent>();
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT source_key, presentation_index, source_row, event_date,
+                   start_time_ticks, imported_start_time_ticks, start_time_is_manual,
+                   kind, cinema, film35, price, visitors, contact, remarks
+            FROM special_events
+            WHERE ($from IS NULL OR event_date >= $from)
+              AND ($to IS NULL OR event_date <= $to)
+            ORDER BY event_date, start_time_ticks;
+            """;
+        command.Parameters.AddWithValue("$from", from.HasValue ? from.Value.ToString("yyyy-MM-dd") : DBNull.Value);
+        command.Parameters.AddWithValue("$to", to.HasValue ? to.Value.ToString("yyyy-MM-dd") : DBNull.Value);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            events.Add(new SpecialEvent
+            {
+                SourceKey = reader.GetString(0),
+                PresentationIndex = reader.GetInt32(1),
+                SourceRow = reader.GetInt32(2),
+                Date = DateOnly.ParseExact(reader.GetString(3), "yyyy-MM-dd"),
+                StartTime = reader.IsDBNull(4) ? null : TimeSpan.FromTicks(reader.GetInt64(4)),
+                ImportedStartTime = reader.IsDBNull(5) ? null : TimeSpan.FromTicks(reader.GetInt64(5)),
+                StartTimeIsManual = reader.GetInt32(6) != 0,
+                Kind = reader.GetString(7),
+                Cinema = reader.GetString(8),
+                Film35 = reader.GetString(9),
+                Price = reader.GetString(10),
+                Visitors = reader.GetString(11),
+                Contact = reader.GetString(12),
+                Remarks = reader.GetString(13)
+            });
+        }
+        return events;
+    }
+
+    public void DeleteSpecialEvent(string sourceKey, int presentationIndex)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            DELETE FROM special_events
+            WHERE source_key = $sourceKey
+              AND presentation_index = $presentationIndex;
+            """;
+        command.Parameters.AddWithValue("$sourceKey", sourceKey);
+        command.Parameters.AddWithValue("$presentationIndex", presentationIndex);
+        command.ExecuteNonQuery();
     }
 
     public void AddHoliday(string name, DateOnly from, DateOnly to, bool manual)

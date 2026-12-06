@@ -1,0 +1,214 @@
+using ClosedXML.Excel;
+
+namespace Dienstplan.Core;
+
+public sealed class SpecialEventImporter
+{
+    private readonly AppDatabase _database;
+
+    public SpecialEventImporter(AppDatabase database)
+    {
+        _database = database;
+    }
+
+    public string? GetSourcePath() => _database.GetMetadata("special_event_source");
+
+    public void SetSourcePath(string path)
+        => _database.SetMetadata("special_event_source", Path.GetFullPath(path));
+
+    public SpecialEventImportResult Import(string workbookPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workbookPath);
+        if (!File.Exists(workbookPath))
+            throw new FileNotFoundException("Die Veranstaltungsarbeitsmappe wurde nicht gefunden.", workbookPath);
+
+        using var workbook = new XLWorkbook(workbookPath);
+        var sheet = workbook.Worksheets
+            .OrderByDescending(s => s.LastRowUsed()?.RowNumber() ?? 0)
+            .First();
+        var events = ParseEvents(sheet);
+
+        var conflicts = new List<SpecialEvent>();
+        var incomingKeys = new HashSet<(string SourceKey, int PresentationIndex)>();
+        foreach (var incoming in events)
+        {
+            incomingKeys.Add((incoming.SourceKey, incoming.PresentationIndex));
+            var existing = _database.LoadSpecialEvents()
+                .FirstOrDefault(e =>
+                    e.SourceKey == incoming.SourceKey &&
+                    e.PresentationIndex == incoming.PresentationIndex);
+
+            if (existing == null)
+            {
+                _database.SaveSpecialEvent(incoming);
+                continue;
+            }
+
+            if (existing.StartTimeIsManual &&
+                existing.StartTime != incoming.StartTime)
+                conflicts.Add(existing);
+
+            if (!existing.StartTimeIsManual)
+            {
+                existing.StartTime = incoming.StartTime;
+                existing.ImportedStartTime = incoming.StartTime;
+            }
+            existing.Date = incoming.Date;
+            existing.Kind = incoming.Kind;
+            existing.Cinema = incoming.Cinema;
+            existing.Film35 = incoming.Film35;
+            existing.Price = incoming.Price;
+            existing.Visitors = incoming.Visitors;
+            existing.Contact = incoming.Contact;
+            existing.Remarks = incoming.Remarks;
+            _database.SaveSpecialEvent(existing);
+        }
+
+        foreach (var existing in _database.LoadSpecialEvents())
+        {
+            if (!incomingKeys.Contains((existing.SourceKey, existing.PresentationIndex)))
+                _database.DeleteSpecialEvent(existing.SourceKey, existing.PresentationIndex);
+        }
+
+        SetSourcePath(workbookPath);
+        return new SpecialEventImportResult(events.Count, conflicts.Count, conflicts);
+    }
+
+    public static IReadOnlyList<SpecialEvent> ParseEvents(IXLWorksheet sheet)
+    {
+        var result = new List<SpecialEvent>();
+        var lastRow = sheet.LastRowUsed()?.RowNumber() ?? 1;
+
+        for (var row = 1; row <= lastRow; row++)
+        {
+            var dateText = sheet.Cell(row, 1).GetString().Trim();
+            if (string.IsNullOrWhiteSpace(dateText))
+                continue;
+
+            var dates = ParseDates(dateText, InferReferenceYear(sheet, row));
+            if (dates.Count == 0)
+                continue;
+
+            var times = ParseTimes(sheet.Cell(row, 2).GetString());
+            var kind = sheet.Cell(row, 3).GetString().Trim();
+            var cinema = sheet.Cell(row, 4).GetString().Trim();
+            var film35 = sheet.Cell(row, 5).GetString().Trim();
+            var price = sheet.Cell(row, 6).GetString().Trim();
+            var visitors = sheet.Cell(row, 7).GetString().Trim();
+            var contact = sheet.Cell(row, 8).GetString().Trim();
+            var remarks = sheet.Cell(row, 9).GetString().Trim();
+
+            var presentationIndex = 0;
+            foreach (var date in dates)
+            {
+                foreach (var time in times.Count == 0 ? new TimeSpan?[] { null } : times.Select(t => (TimeSpan?)t))
+                {
+                    presentationIndex++;
+                    var key = $"{row}:{date:yyyy-MM-dd}:{presentationIndex}";
+                    result.Add(new SpecialEvent
+                    {
+                        SourceKey = key,
+                        SourceRow = row,
+                        PresentationIndex = presentationIndex,
+                        Date = date,
+                        StartTime = time,
+                        ImportedStartTime = time,
+                        Kind = kind,
+                        Cinema = cinema,
+                        Film35 = film35,
+                        Price = price,
+                        Visitors = visitors,
+                        Contact = contact,
+                        Remarks = remarks
+                    });
+                }
+            }
+        }
+
+        return result.OrderBy(e => e.Date).ThenBy(e => e.StartTime ?? TimeSpan.FromDays(1)).ToList();
+    }
+
+    public static IReadOnlyList<DateOnly> ParseDates(string text, int referenceYear)
+    {
+        text = text.Replace("\r", " ").Replace("\n", " ").Trim();
+        var rangeMatch = System.Text.RegularExpressions.Regex.Match(
+            text,
+            @"(\d{1,2}[.]\d{1,2}[.](?:\d{2,4})?)\s+(?:bis|-)\s+(\d{1,2}[.]\d{1,2}[.](?:\d{2,4})?)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (rangeMatch.Success)
+        {
+            var start = ParseDateToken(rangeMatch.Groups[1].Value, referenceYear);
+            var end = ParseDateToken(rangeMatch.Groups[2].Value, referenceYear);
+            if (start.HasValue && end.HasValue)
+            {
+                var range = new List<DateOnly>();
+                for (var date = start.Value; date <= end.Value; date = date.AddDays(1))
+                    range.Add(date);
+                return range;
+            }
+        }
+
+        var dateToken = System.Text.RegularExpressions.Regex.Match(text, @"\d{1,2}[.]\d{1,2}[.](?:\d{2,4})?");
+        if (dateToken.Success)
+        {
+            var date = ParseDateToken(dateToken.Value, referenceYear);
+            return date.HasValue ? new[] { date.Value } : Array.Empty<DateOnly>();
+        }
+
+        return Array.Empty<DateOnly>();
+    }
+
+    private static DateOnly? ParseDateToken(string token, int year)
+    {
+        token = token.Trim();
+        if (DateOnly.TryParseExact(token, "dd.MM.yyyy", null, System.Globalization.DateTimeStyles.None, out var full))
+            return full;
+        if (DateOnly.TryParseExact(token, "d.M.yyyy", null, System.Globalization.DateTimeStyles.None, out full))
+            return full;
+
+        var match = System.Text.RegularExpressions.Regex.Match(token, @"^(\d{1,2})[.](\d{1,2})[.]");
+        if (match.Success &&
+            int.TryParse(match.Groups[1].Value, out var day) &&
+            int.TryParse(match.Groups[2].Value, out var month))
+        {
+            try { return new DateOnly(year, month, day); } catch { return null; }
+        }
+        return null;
+    }
+
+    public static IReadOnlyList<TimeSpan> ParseTimes(string text)
+    {
+        var result = new List<TimeSpan>();
+        foreach (System.Text.RegularExpressions.Match match in
+                 System.Text.RegularExpressions.Regex.Matches(text, @"(?<!\d)([01]?\d|2[0-3])[.:]([0-5]\d)(?!\d)"))
+        {
+            if (int.TryParse(match.Groups[1].Value, out var hour) &&
+                int.TryParse(match.Groups[2].Value, out var minute))
+            {
+                var time = new TimeSpan(hour, minute, 0);
+                if (!result.Contains(time))
+                    result.Add(time);
+            }
+        }
+        return result;
+    }
+
+    private static int InferReferenceYear(IXLWorksheet sheet, int row)
+    {
+        for (var r = row - 1; r >= 1; r--)
+        {
+            var full = System.Text.RegularExpressions.Regex.Match(
+                sheet.Cell(r, 1).GetString(), @"\d{1,2}[.]\d{1,2}[.](\d{4})");
+            if (full.Success && int.TryParse(full.Groups[1].Value, out var year))
+                return year;
+        }
+        for (var r = row + 1; r <= (sheet.LastRowUsed()?.RowNumber() ?? row); r++)
+        {
+            var full = System.Text.RegularExpressions.Regex.Match(
+                sheet.Cell(r, 1).GetString(), @"\d{1,2}[.]\d{1,2}[.](\d{4})");
+            if (full.Success && int.TryParse(full.Groups[1].Value, out var year))
+                return year;
+        }
+        return DateTime.Today.Year;
+    }
+}

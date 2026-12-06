@@ -70,4 +70,60 @@ public class AppDatabaseTests
             }
         }
     }
+
+    [Fact]
+    public void DatabasePersistsMultipleEmployeesPerShiftAndAbsences()
+    {
+        var databasePath = Path.Combine(
+            Path.GetTempPath(),
+            $"dienstplan-{Guid.NewGuid():N}.sqlite");
+        var date = new DateOnly(2026, 12, 7);
+        var assignments = new[]
+        {
+            new EmployeeDayAssignment(date, "MA001", ShiftType.Shift1, AssignmentKind.Work),
+            new EmployeeDayAssignment(date, "MA002", ShiftType.Shift1, AssignmentKind.Work),
+            new EmployeeDayAssignment(date, "MA003", null, AssignmentKind.Vacation),
+            new EmployeeDayAssignment(date, "MA004", null, AssignmentKind.Sick)
+        };
+
+        try
+        {
+            using (var database = new AppDatabase(databasePath))
+            {
+                for (var index = 1; index <= 4; index++)
+                {
+                    database.SaveEmployee(new Employee(
+                        $"MA00{index}",
+                        $"Mitarbeiter {index}",
+                        true,
+                        "Mitarbeiter",
+                        index));
+                }
+
+                database.ReplaceEmployeeDayAssignments(date, date, assignments);
+            }
+
+            using (var database = new AppDatabase(databasePath))
+            {
+                var loaded = database.LoadEmployeeDayAssignments(date, date);
+                Assert.Equal(4, loaded.Count);
+                Assert.Equal(2, loaded.Count(a => a.Shift == ShiftType.Shift1));
+                Assert.Contains(loaded, a => a.Kind == AssignmentKind.Vacation && a.Shift == null);
+                Assert.Contains(loaded, a => a.Kind == AssignmentKind.Sick && a.Shift == null);
+            }
+        }
+        finally
+        {
+            foreach (var path in new[]
+            {
+                databasePath,
+                databasePath + "-wal",
+                databasePath + "-shm"
+            })
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+        }
+    }
 }
