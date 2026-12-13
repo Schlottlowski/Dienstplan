@@ -94,6 +94,8 @@ public sealed class SpecialEventImporter
 
         foreach (var existing in _database.LoadSpecialEvents())
         {
+            if (existing.SourceKey.StartsWith("manual-", StringComparison.OrdinalIgnoreCase))
+                continue;
             if (!incomingKeys.Contains((existing.SourceKey, existing.PresentationIndex)))
                 _database.DeleteSpecialEvent(existing.SourceKey, existing.PresentationIndex);
         }

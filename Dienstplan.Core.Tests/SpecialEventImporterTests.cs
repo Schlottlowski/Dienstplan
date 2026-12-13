@@ -74,4 +74,101 @@ public class SpecialEventImporterTests
             }
         }
     }
+
+    [Fact]
+    public void SeedsFourRepresentativeSpecialEvents()
+    {
+        var databasePath = Path.Combine(
+            Path.GetTempPath(),
+            $"dienstplan-event-seed-{Guid.NewGuid():N}.sqlite");
+
+        try
+        {
+            using var database = new AppDatabase(databasePath);
+            var reference = new DateOnly(2026, 12, 13);
+
+            database.SeedSpecialEventExamples(reference);
+            var events = database.LoadSpecialEvents();
+
+            Assert.Equal(4, events.Count);
+            Assert.Contains(events, e => e.Kind == "Kinopremiere" && e.Cinema == "Hauptkino");
+            Assert.Contains(events, e => e.Kind == "Spätvorstellung" && e.StartTime == new TimeSpan(21, 15, 0));
+            Assert.Contains(events, e => e.Kind == "Übergabe");
+            Assert.Contains(events, e => e.Kind == "Filmfest");
+
+            database.DeleteSpecialEvent(events[0].SourceKey, events[0].PresentationIndex);
+            database.SeedSpecialEventExamples(reference);
+
+            Assert.Equal(3, database.LoadSpecialEvents().Count);
+        }
+        finally
+        {
+            foreach (var path in new[]
+            {
+                databasePath,
+                databasePath + "-wal",
+                databasePath + "-shm"
+            })
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+        }
+    }
+
+    [Fact]
+    public void ExcelImportKeepsManuallyAddedSpecialEvents()
+    {
+            var databasePath = Path.Combine(
+                Path.GetTempPath(),
+                $"dienstplan-manual-event-{Guid.NewGuid():N}.sqlite");
+            var workbookPath = Path.Combine(
+                Path.GetTempPath(),
+                $"dienstplan-empty-events-{Guid.NewGuid():N}.xlsx");
+
+            try
+            {
+                using var database = new AppDatabase(databasePath);
+                database.SaveSpecialEvent(new SpecialEvent
+                {
+                    SourceKey = "manual-" + Guid.NewGuid().ToString("N"),
+                    PresentationIndex = 1,
+                    Date = new DateOnly(2026, 12, 20),
+                    StartTime = new TimeSpan(19, 30, 0),
+                    ImportedStartTime = new TimeSpan(19, 30, 0),
+                    StartTimeIsManual = true,
+                    Kind = "Gesellschaftliche Veranstaltung",
+                    Cinema = "Festsaal",
+                    ManualFieldsJson = "[\"StartTime\",\"Kind\",\"Cinema\"]"
+                });
+
+                using (var workbook = new XLWorkbook())
+                {
+                    workbook.Worksheets.Add("Veranstaltungen");
+                    workbook.SaveAs(workbookPath);
+                }
+
+                var importer = new SpecialEventImporter(database);
+                importer.Import(workbookPath);
+
+                var loaded = Assert.Single(database.LoadSpecialEvents());
+                Assert.Equal("Gesellschaftliche Veranstaltung", loaded.Kind);
+                Assert.Equal("Festsaal", loaded.Cinema);
+                Assert.True(loaded.StartTimeIsManual);
+            }
+            finally
+            {
+                foreach (var path in new[]
+                {
+                    databasePath,
+                    databasePath + "-wal",
+                    databasePath + "-shm",
+                    workbookPath
+                })
+                {
+                    if (File.Exists(path))
+                        File.Delete(path);
+            }
+        }
+    }
 }

@@ -116,6 +116,7 @@ Beispiel zur Abgrenzung: 5 gearbeitete Stunden, ein Urlaubstag und ein Krankheit
 - Der Standardzeitraum umfasst den aktuellen Monat und den Folgemonat.
 - Zusätzlich muss „Export Zeitraum ändern“ sowie ein ganzjähriger Export auswählbar sein.
 - Die in Abschnitt 3 genannten HR-Stundensummen sind Pflichtbestandteile.
+- Es werden nur aktive, in der App vorhandene Mitarbeitende exportiert. In den Tageszellen stehen die Beginn- und Endzeiten der zugewiesenen Schicht statt des Mitarbeiternamens; die Farben der Excel-Vorlage bleiben soweit möglich erhalten.
 - PDF-Export ist optional.
 
 ### Outlook

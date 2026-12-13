@@ -587,6 +587,87 @@ public sealed class AppDatabase : IDisposable
         command.ExecuteNonQuery();
     }
 
+    public void SeedSpecialEventExamples(DateOnly? referenceDate = null)
+    {
+        if (GetMetadata("special_event_examples_seeded") == "true")
+            return;
+        if (LoadSpecialEvents().Count != 0)
+        {
+            SetMetadata("special_event_examples_seeded", "true");
+            return;
+        }
+
+        var reference = referenceDate ?? DateOnly.FromDateTime(DateTime.Today);
+        var examples = new[]
+        {
+            new SpecialEvent
+            {
+                SourceKey = "example-premiere",
+                SourceRow = 1,
+                PresentationIndex = 1,
+                Date = reference.AddDays(3),
+                StartTime = new TimeSpan(18, 30, 0),
+                ImportedStartTime = new TimeSpan(18, 30, 0),
+                Kind = "Kinopremiere",
+                Cinema = "Hauptkino",
+                Film35 = "Ja",
+                Price = "12 EUR",
+                Visitors = "80",
+                Contact = "Frau Müller",
+                Remarks = "Frühzeitige Begrüßung und Vorführung"
+            },
+            new SpecialEvent
+            {
+                SourceKey = "example-spaetvorstellung",
+                SourceRow = 2,
+                PresentationIndex = 1,
+                Date = reference.AddDays(10),
+                StartTime = new TimeSpan(21, 15, 0),
+                ImportedStartTime = new TimeSpan(21, 15, 0),
+                Kind = "Spätvorstellung",
+                Cinema = "Nebenkino",
+                Price = "9 EUR",
+                Visitors = "45",
+                Contact = "Herr Schmidt",
+                Remarks = "Zusätzliche Reinigung nach Vorstellung"
+            },
+            new SpecialEvent
+            {
+                SourceKey = "example-uebergabe",
+                SourceRow = 3,
+                PresentationIndex = 1,
+                Date = reference.AddDays(18),
+                StartTime = new TimeSpan(17, 45, 0),
+                ImportedStartTime = new TimeSpan(17, 45, 0),
+                Kind = "Übergabe",
+                Cinema = "Hauptkino",
+                Visitors = "25",
+                Contact = "Projektleitung",
+                Remarks = "Vorbereitungszeit und Geräteübergabe"
+            },
+            new SpecialEvent
+            {
+                SourceKey = "example-filmfest",
+                SourceRow = 4,
+                PresentationIndex = 1,
+                Date = reference.AddDays(25),
+                StartTime = new TimeSpan(20, 0, 0),
+                ImportedStartTime = new TimeSpan(20, 0, 0),
+                Kind = "Filmfest",
+                Cinema = "Alle Kinos",
+                Price = "Festival-Ticket",
+                Visitors = "120",
+                Contact = "Festivalbüro",
+                Remarks = "Eröffnungsvorstellung"
+            }
+        };
+
+        foreach (var eventItem in examples)
+            SaveSpecialEvent(eventItem);
+
+        SetMetadata("special_event_examples_seeded", "true");
+    }
+
     public void SaveSpecialEvent(SpecialEvent specialEvent)
     {
         using var command = _connection.CreateCommand();

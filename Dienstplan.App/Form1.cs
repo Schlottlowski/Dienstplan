@@ -8,7 +8,6 @@ public partial class Form1 : Form
     private readonly DataGridView _grid = new();
     private readonly Label _monthLabel = new();
     private readonly Font _todayFont = new(SystemFonts.DefaultFont, FontStyle.Bold);
-    private readonly ToolTip _cellToolTip = new();
     private readonly ToolStripButton _previousButton = new("< Voriger Monat");
     private readonly ToolStripButton _nextButton = new("Nächster Monat >");
     private readonly ToolStripDropDownButton _settingsButton = new("Einstellungen");
@@ -16,6 +15,9 @@ public partial class Form1 : Form
     private readonly ToolStripButton _dataFolderButton = new("Datenordner");
     private readonly ToolStripButton _excelImportButton = new("Excel-Erstübernahme");
     private readonly ToolStripButton _eventImportButton = new("Sonderveranstaltungen aktualisieren");
+    private readonly ToolStripButton _manualEventButton = new("Sonderveranstaltung manuell hinzufügen");
+    private readonly ToolStripButton _manualEventRemoveButton = new("Sonderveranstaltung manuell entfernen");
+    private readonly ToolStripButton _excelExportButton = new("Excel-Export");
     private readonly ToolStripButton _viewButton = new();
     private readonly ToolStripButton _saveButton = new("Speichern");
     private readonly ToolStripButton _copyButton = new("Kopieren");
@@ -24,11 +26,16 @@ public partial class Form1 : Form
     private readonly ToolStripButton _finishButton = new("Beenden");
     private readonly Panel _warningsPanel = new();
     private readonly ListBox _warningList = new();
+    private readonly Button _warningsToggleButton = new();
+    private readonly Label _warningsTitle = new();
+    private readonly HashSet<string> _warningSignatures = new(StringComparer.Ordinal);
+    private bool _warningsExpanded = true;
     private readonly List<Employee> _employees = new();
     private readonly Dictionary<(DateOnly Date, string EmployeeId), EmployeeDayAssignment> _employeeAssignments = new();
     private readonly List<EmployeeDayAssignment> _anonymizedEmployeeAssignments = new();
     private readonly Dictionary<(DateOnly Date, ShiftType Shift), ShiftAssignment> _shiftAssignments = new();
     private readonly Dictionary<(DateOnly Date, ShiftType Shift), string?> _legacyDisplayedEmployees = new();
+    private readonly Dictionary<DateOnly, SpecialEvent[]> _specialEventsByDate = new();
     private readonly List<(DateOnly Date, ShiftType? Shift, string Message)> _warnings = new();
     private AppDatabase? _database;
     private string _databasePath = "";
@@ -72,12 +79,16 @@ public partial class Form1 : Form
         _toolbar.Items.Add(new ToolStripSeparator());
         _toolbar.Items.Add(_finishButton);
         _toolbar.Items.Add(new ToolStripSeparator());
+        _toolbar.Items.Add(_excelExportButton);
+        _toolbar.Items.Add(new ToolStripSeparator());
         _settingsButton.DropDownItems.AddRange(new ToolStripItem[]
         {
             _employeesButton,
             _dataFolderButton,
             _excelImportButton,
             _eventImportButton,
+            _manualEventButton,
+            _manualEventRemoveButton,
             new ToolStripMenuItem("Schichtzeiten und Warnungen", null, (_, _) => OpenSettings())
         });
         _toolbar.Items.Add(_settingsButton);
@@ -91,12 +102,15 @@ public partial class Form1 : Form
         _dataFolderButton.Click += (_, _) => ChooseDatabaseFolder();
         _excelImportButton.Click += (_, _) => ImportFromExcel();
         _eventImportButton.Click += (_, _) => ImportSpecialEvents();
+        _manualEventButton.Click += (_, _) => AddSpecialEvent();
+        _manualEventRemoveButton.Click += (_, _) => RemoveSpecialEvent();
         _viewButton.Click += (_, _) => ToggleView();
         _saveButton.Click += (_, _) => SaveMonth();
         _copyButton.Click += (_, _) => CopySelectedCells();
         _pasteButton.Click += (_, _) => PasteCells();
         _undoButton.Click += (_, _) => Undo();
         _finishButton.Click += (_, _) => FinishPlan();
+        _excelExportButton.Click += (_, _) => ExportExcel();
 
         _monthLabel.Font = new Font(Font.FontFamily, 14f, FontStyle.Bold);
         _monthLabel.Dock = DockStyle.Top;
@@ -127,15 +141,23 @@ public partial class Form1 : Form
         _warningList.IntegralHeight = false;
         _warningList.DoubleClick += WarningList_DoubleClick;
         _warningsPanel.Controls.Add(_warningList);
-        var warningTitle = new Label
+        _warningsTitle.Dock = DockStyle.Fill;
+        _warningsTitle.Text = "Warnungen";
+        _warningsTitle.Font = new Font(Font.FontFamily, 10f, FontStyle.Bold);
+        _warningsTitle.TextAlign = ContentAlignment.MiddleLeft;
+        _warningsToggleButton.Dock = DockStyle.Right;
+        _warningsToggleButton.Width = 30;
+        _warningsToggleButton.FlatStyle = FlatStyle.Flat;
+        _warningsToggleButton.Click += (_, _) => SetWarningsExpanded(!_warningsExpanded);
+        var warningHeader = new Panel
         {
             Dock = DockStyle.Top,
             Height = 28,
-            Text = "Warnungen",
-            Font = new Font(Font.FontFamily, 10f, FontStyle.Bold),
-            TextAlign = ContentAlignment.MiddleLeft
         };
-        _warningsPanel.Controls.Add(warningTitle);
+        warningHeader.Controls.Add(_warningsTitle);
+        warningHeader.Controls.Add(_warningsToggleButton);
+        _warningsPanel.Controls.Add(warningHeader);
+        SetWarningsExpanded(true);
 
         ConfigureGridColumns();
         Controls.Add(_grid);
@@ -275,6 +297,7 @@ public partial class Form1 : Form
         Directory.CreateDirectory(appFolder);
         _databasePath = Path.Combine(appFolder, "dienstplan.sqlite");
         _database = new AppDatabase(_databasePath);
+        _database.SeedSpecialEventExamples();
     }
 
     private void LoadEmployees()
@@ -369,6 +392,10 @@ public partial class Form1 : Form
     {
         _loadingGrid = true;
         _grid.Rows.Clear();
+        _specialEventsByDate.Clear();
+        var to = new DateOnly(_month.Year, _month.Month, DateTime.DaysInMonth(_month.Year, _month.Month));
+        foreach (var eventGroup in _database!.LoadSpecialEvents(_month, to).GroupBy(eventItem => eventItem.Date))
+            _specialEventsByDate.Add(eventGroup.Key, eventGroup.ToArray());
         if (_isMatrixView)
             RenderMatrixView();
         else
@@ -383,7 +410,7 @@ public partial class Form1 : Form
         for (var day = 1; day <= to.Day; day++)
         {
             var date = new DateOnly(_month.Year, _month.Month, day);
-            var values = new List<object> { date.ToString("dd.MM.yyyy (ddd)") };
+            var values = new List<object> { FormatDateWithSpecialEventIndicator(date) };
             foreach (var employee in _employees)
             {
                 if (!_employeeAssignments.TryGetValue((date, employee.Id), out var assignment))
@@ -404,6 +431,7 @@ public partial class Form1 : Form
                 values.Add(FormatAnonymizedAssignments(date));
             var rowIndex = _grid.Rows.Add(values.ToArray());
             _grid.Rows[rowIndex].Tag = date;
+            SetSpecialEventToolTip(_grid.Rows[rowIndex], date);
             StyleDateRow(_grid.Rows[rowIndex], date);
         }
     }
@@ -422,17 +450,13 @@ public partial class Form1 : Form
             var shift2 = GetLegacyShift(date, ShiftType.Shift2);
             var resolved1 = engine.Resolve(date, ShiftType.Shift1, shift1);
             var resolved2 = engine.Resolve(date, ShiftType.Shift2, shift2, shift1);
-            var shift1Text = FormatTime(resolved1);
-            var shift2Text = FormatTime(resolved2);
             var shift1Hints = BuildShiftHints(date, ShiftType.Shift1, resolved1);
             var shift2Hints = BuildShiftHints(date, ShiftType.Shift2, resolved2);
-            if (!string.IsNullOrWhiteSpace(shift1Hints))
-                shift1Text += "\n" + shift1Hints;
-            if (!string.IsNullOrWhiteSpace(shift2Hints))
-                shift2Text += "\n" + shift2Hints;
+            var shift1Text = FormatTime(resolved1) + FormatShiftHintIndicator(shift1Hints);
+            var shift2Text = FormatTime(resolved2) + FormatShiftHintIndicator(shift2Hints);
             var values = new object[]
             {
-                date.ToString("dd.MM.yyyy (ddd)"),
+                FormatDateWithSpecialEventIndicator(date),
                 shift1.EmployeeId ?? "",
                 (int)shift1.Kind,
                 shift1Text,
@@ -444,8 +468,48 @@ public partial class Form1 : Form
                 values = values.Append(FormatAnonymizedAssignments(date)).ToArray();
             var rowIndex = _grid.Rows.Add(values);
             _grid.Rows[rowIndex].Tag = date;
+            _grid.Rows[rowIndex].Cells["Shift1Time"].ToolTipText = shift1Hints;
+            _grid.Rows[rowIndex].Cells["Shift2Time"].ToolTipText = shift2Hints;
+            SetSpecialEventToolTip(_grid.Rows[rowIndex], date);
             StyleDateRow(_grid.Rows[rowIndex], date);
         }
+    }
+
+    private string FormatDateWithSpecialEventIndicator(DateOnly date)
+    {
+        var formattedDate = date.ToString("dd.MM.yyyy (ddd)");
+        return _specialEventsByDate.ContainsKey(date) ? $"{formattedDate} ⓘ" : formattedDate;
+    }
+
+    private void SetSpecialEventToolTip(DataGridViewRow row, DateOnly date)
+    {
+        if (!_specialEventsByDate.TryGetValue(date, out var events))
+            return;
+
+        row.Cells["Date"].ToolTipText = string.Join(
+            Environment.NewLine + Environment.NewLine,
+            events.Select(FormatSpecialEventToolTip));
+    }
+
+    private static string FormatSpecialEventToolTip(SpecialEvent eventItem)
+    {
+        var details = new List<string> { $"Sonderveranstaltung am {eventItem.Date:dd.MM.yyyy}" };
+        if (eventItem.StartTime.HasValue)
+            details.Add($"Beginn: {eventItem.StartTime.Value:hh\\:mm}");
+        AddDetail(details, "Art", eventItem.Kind);
+        AddDetail(details, "Kino", eventItem.Cinema);
+        AddDetail(details, "Film 35 mm", eventItem.Film35);
+        AddDetail(details, "Preis", eventItem.Price);
+        AddDetail(details, "Besucher", eventItem.Visitors);
+        AddDetail(details, "Kontakt", eventItem.Contact);
+        AddDetail(details, "Bemerkungen", eventItem.Remarks);
+        return string.Join(Environment.NewLine, details);
+    }
+
+    private static void AddDetail(List<string> details, string label, string value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+            details.Add($"{label}: {value}");
     }
 
     private string FormatAnonymizedAssignments(DateOnly date)
@@ -507,6 +571,24 @@ public partial class Form1 : Form
     private static string FormatTime(ResolvedShift shift)
         => $"{shift.Start:h\\:mm}-{(shift.EndsNextDay ? "+" : "")}{shift.End:h\\:mm}";
 
+    private static string FormatShiftHintIndicator(string hints)
+    {
+        if (string.IsNullOrWhiteSpace(hints))
+            return "";
+
+        var indicators = new List<string>();
+        if (hints.Contains("⚠", StringComparison.Ordinal))
+            indicators.Add("⚠");
+        if (hints.Contains("✎", StringComparison.Ordinal))
+            indicators.Add("✎");
+        if (hints.Contains("⌛", StringComparison.Ordinal))
+            indicators.Add("⌛");
+        if (indicators.Count == 0)
+            indicators.Add("ⓘ");
+
+        return " " + string.Join(" ", indicators);
+    }
+
     private string BuildShiftHints(
         DateOnly date,
         ShiftType shift,
@@ -567,6 +649,7 @@ public partial class Form1 : Form
         if (_database == null)
         {
             _warningList.Items.Clear();
+            _warningSignatures.Clear();
             _warningsPanel.Visible = false;
             return;
         }
@@ -604,7 +687,30 @@ public partial class Form1 : Form
         foreach (var warning in _warnings)
             _warningList.Items.Add(warning.Message);
         _warningList.EndUpdate();
+
+        var newSignatures = _warnings
+            .Select(warning => $"{warning.Date:yyyy-MM-dd}|{warning.Shift}|{warning.Message}")
+            .ToHashSet(StringComparer.Ordinal);
+        var hasNewWarning = newSignatures.Any(signature => !_warningSignatures.Contains(signature));
+        _warningSignatures.Clear();
+        foreach (var signature in newSignatures)
+            _warningSignatures.Add(signature);
+
         _warningsPanel.Visible = _warnings.Count > 0;
+        if (hasNewWarning)
+            SetWarningsExpanded(true);
+    }
+
+    private void SetWarningsExpanded(bool expanded)
+    {
+        _warningsExpanded = expanded;
+        _warningList.Visible = expanded;
+        _warningsTitle.Visible = expanded;
+        _warningsPanel.Width = expanded ? 260 : 42;
+        _warningsToggleButton.Text = expanded ? ">" : "<";
+        _warningsToggleButton.AccessibleName = expanded
+            ? "Warnungsleiste einklappen"
+            : "Warnungsleiste ausklappen";
     }
 
     private void WarningList_DoubleClick(object? sender, EventArgs e)
@@ -1662,6 +1768,91 @@ public partial class Form1 : Form
         }
     }
 
+    private void ExportExcel()
+    {
+        if (_database is null)
+            return;
+
+        using var dialog = new ExcelExportDialog();
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        try
+        {
+            dialog.ApplySelection();
+        }
+        catch (InvalidOperationException exception)
+        {
+            MessageBox.Show(this, exception.Message, "Excel-Export",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        var abbreviations = new[]
+        {
+            "Jan", "Feb", "Mar", "Apr", "Mai", "Jun",
+            "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"
+        };
+        var endYear = dialog.From.Year == dialog.To.Year
+            ? dialog.To.Year.ToString()
+            : $"{dialog.From.Year}_{dialog.To.Year}";
+        var suggestedName =
+            $"Dienstplan_{abbreviations[dialog.From.Month - 1]}_" +
+            $"{abbreviations[dialog.To.Month - 1]}_{endYear}.xlsx";
+
+        using var saveDialog = new SaveFileDialog
+        {
+            Title = "Dienstplan als Excel exportieren",
+            Filter = "Excel-Arbeitsmappe (*.xlsx)|*.xlsx",
+            FileName = suggestedName,
+            AddExtension = true,
+            DefaultExt = "xlsx",
+            OverwritePrompt = true
+        };
+
+        if (saveDialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        var templatePath = Path.Combine(
+            AppContext.BaseDirectory,
+            "Dienstplan_Template_Makros_Repariert.xlsm");
+        if (!File.Exists(templatePath))
+        {
+            var parent = Directory.GetParent(AppContext.BaseDirectory)?.Parent?.Parent?.Parent;
+            if (parent is not null)
+            {
+                var candidate = Path.Combine(
+                    parent.FullName,
+                    "Dienstplan_Template_Makros_Repariert.xlsm");
+                if (File.Exists(candidate))
+                    templatePath = candidate;
+            }
+        }
+
+        try
+        {
+            var result = new ExcelExporter(_database).Export(
+                dialog.From,
+                dialog.To,
+                saveDialog.FileName,
+                templatePath);
+
+            MessageBox.Show(this,
+                $"Excel-Export erstellt:\n{result.OutputPath}",
+                "Excel-Export",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(this,
+                $"Der Excel-Export konnte nicht erstellt werden:\n{exception.Message}",
+                "Excel-Export",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+    }
+
     private void ImportFromExcel()
     {
         if (_database == null)
@@ -1718,6 +1909,123 @@ public partial class Form1 : Form
         }
     }
 
+    private void AddSpecialEvent()
+    {
+        if (_database == null)
+            return;
+
+        using var dialog = new SpecialEventDialog(
+            new DateOnly(_month.Year, _month.Month, 1));
+        if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Result == null)
+            return;
+
+        _database.SaveSpecialEvent(dialog.Result);
+        _database.SaveChangeLog(
+            $"Event/{dialog.Result.SourceKey}",
+            "",
+            dialog.Result.Kind,
+            "manuell",
+            "Nutzer");
+        LoadMonth();
+        MessageBox.Show(
+            "Die Sonderveranstaltung wurde hinzugefügt.",
+            "Sonderveranstaltungen",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
+    }
+
+    private void RemoveSpecialEvent()
+    {
+        if (_database == null)
+            return;
+
+        var manualEvents = _database.LoadSpecialEvents()
+            .Where(eventItem =>
+                eventItem.SourceKey.StartsWith("manual-", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(eventItem => eventItem.Date)
+            .ThenBy(eventItem => eventItem.StartTime)
+            .ToList();
+
+        if (manualEvents.Count == 0)
+        {
+            MessageBox.Show(
+                "Es sind keine manuell hinzugefügten Sonderveranstaltungen vorhanden.",
+                "Sonderveranstaltungen",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return;
+        }
+
+        using var dialog = new Form
+        {
+            Text = "Sonderveranstaltung entfernen",
+            StartPosition = FormStartPosition.CenterParent,
+            Size = new Size(620, 420),
+            MinimumSize = new Size(620, 420),
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false
+        };
+
+        var list = new ListBox
+        {
+            Dock = DockStyle.Fill,
+            IntegralHeight = false
+        };
+        foreach (var eventItem in manualEvents)
+        {
+            var time = eventItem.StartTime.HasValue
+                ? eventItem.StartTime.Value.ToString(@"hh\:mm")
+                : "ohne Uhrzeit";
+            list.Items.Add($"{eventItem.Date:dd.MM.yyyy} {time} | {eventItem.Kind} | {eventItem.Cinema}");
+        }
+        if (list.Items.Count > 0)
+            list.SelectedIndex = 0;
+
+        var buttons = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 48,
+            FlowDirection = FlowDirection.RightToLeft,
+            Padding = new Padding(8)
+        };
+        var remove = new Button { Text = "Entfernen", DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Abbrechen", DialogResult = DialogResult.Cancel };
+        buttons.Controls.Add(remove);
+        buttons.Controls.Add(cancel);
+
+        dialog.Controls.Add(list);
+        dialog.Controls.Add(buttons);
+        dialog.AcceptButton = remove;
+        dialog.CancelButton = cancel;
+
+        if (dialog.ShowDialog(this) != DialogResult.OK || list.SelectedIndex < 0)
+            return;
+
+        var selected = manualEvents[list.SelectedIndex];
+        var confirmation = MessageBox.Show(
+            $"Die Sonderveranstaltung „{selected.Kind}“ am {selected.Date:dd.MM.yyyy} entfernen?",
+            "Sonderveranstaltung entfernen",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning);
+        if (confirmation != DialogResult.Yes)
+            return;
+
+        _database.DeleteSpecialEvent(selected.SourceKey, selected.PresentationIndex);
+        _database.SaveChangeLog(
+            $"Event/{selected.SourceKey}",
+            selected.Kind,
+            "",
+            "manuell",
+            "Nutzer");
+        LoadMonth();
+        MessageBox.Show(
+            "Die Sonderveranstaltung wurde entfernt.",
+            "Sonderveranstaltungen",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
+    }
+
     private void TryRefreshSpecialEventsOnStartup()
     {
         if (_database == null)
@@ -1752,14 +2060,12 @@ public partial class Form1 : Form
         {
             var closeChoice = MessageBox.Show(
                 "Bitte schließen Sie die Veranstaltungs-Excel-Datei.\n\n" +
-                "Fortfahren oder trotzdem fortfahren?",
+                "Möchten Sie den Import trotzdem fortsetzen?",
                 "Sonderveranstaltungen",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question);
-            if (closeChoice == DialogResult.Yes)
-            {
-                // Continue after the user was reminded to close Excel.
-            }
+            if (closeChoice != DialogResult.Yes)
+                return;
         }
 
         if (string.IsNullOrWhiteSpace(sourcePath))
