@@ -15,9 +15,11 @@ public sealed class EmployeeDialog : Form
     {
         _database = database;
         Text = "Mitarbeitende";
+        AppTheme.ApplyDialog(this);
         StartPosition = FormStartPosition.CenterParent;
         Size = new Size(850, 500);
         BuildLayout();
+        AppTheme.ApplyControls(this);
         LoadEmployees();
     }
 

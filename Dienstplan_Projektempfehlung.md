@@ -69,7 +69,7 @@ Grundlage: Analyse der Arbeitsmappe „Dienstplan_Template_Makros_Repariert“ (
 
 | Baustein | Entscheidung | Begründung |
 |---|---|---|
-| Programm | Eine einzelne EXE in C# (.NET, WinForms), self-contained | Läuft ohne Installation und ohne Administratorrechte |
+| Programm | Eine einzelne EXE in C#/.NET, bevorzugt mit WPF, self-contained | Läuft ohne Installation und ohne Administratorrechte; WPF ermöglicht modernere Layouts und bessere Datenbindung als WinForms |
 | Daten | Eine SQLite-Datei neben der EXE | Eine Person arbeitet allein; die Datei ist leicht zu sichern |
 | Excel einlesen | Direkt aus der `.xlsx` (z. B. ClosedXML) | Funktioniert auch ohne installiertes Excel |
 | Excel ausgeben | Plan als `.xlsx`, optional PDF | Der Plan bleibt in gewohnter Form weitergebbar |

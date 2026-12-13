@@ -16,9 +16,9 @@ Die bestehende Excel/VBA-Lösung soll schrittweise durch eine einfach bedienbare
 | Excel | Lokal installiert; Import und Export müssen möglich sein |
 | Programmform | Gewählt: eine portable, selbstständige Windows-EXE ohne Installation; IT-Freigabe und Praxistest stehen noch aus |
 | Datenspeicherung | Lokal; Speicherort darf beim ersten Start gewählt werden. Ein beschreibbarer Ordner im Benutzerprofil ist akzeptabel |
-| Technische Umsetzung | Vorschläge sind willkommen; die Einschränkungen des Ziel-PCs sind zu berücksichtigen |
+| Technische Umsetzung | C#/.NET, SQLite und ClosedXML; das UI-Framework wird unter Berücksichtigung von Modernität, Wartbarkeit und Windows 10 gewählt |
 
-Die bisherige Empfehlung nennt C#/.NET, WinForms, SQLite und ClosedXML als mögliche technische Basis. Die portable EXE ist als Bereitstellungsform festgelegt; die konkrete technische Umsetzung wird unter Berücksichtigung der Ziel-PC-Einschränkungen gewählt.
+Die bisherige Empfehlung nennt C#/.NET, SQLite und ClosedXML als technische Basis. Die portable EXE ist als Bereitstellungsform festgelegt; das UI-Framework wird unter Berücksichtigung von Modernität, Wartbarkeit und Ziel-PC-Einschränkungen ausgewählt.
 
 ## 2. Mitarbeitende und Dienstplan
 
@@ -276,3 +276,21 @@ Die initiale Festlegung ist ein zustandsbezogener Verlauf, nicht zwingend eine v
 - Neuer Wert.
 - Art der Änderung: manuell oder automatisch.
 - Betroffene Quelle: Nutzer, Regel/Einstellung, Schulkino oder Excel-Import.
+
+## 9. Moderne Benutzeroberfläche
+
+- Die Oberfläche soll für Windows 10 mit C#/.NET entwickelt werden.
+- Als bevorzugtes UI-Framework wird **WPF** geprüft oder eingesetzt, da es flexible Layouts, Datendarstellung, Animationen, Zustände und eine bessere Trennung von Darstellung und Logik ermöglicht.
+- Eine WPF-Umsetzung soll soweit möglich mit **CommunityToolkit.Mvvm** arbeiten, um eine klare und wartbare Datenbindung zu erhalten.
+- Zusätzlich soll eine wiederverwendbare Gestaltung mit klaren Farben, Abständen, Rahmen, Typografie und einheitlichen Controls verwendet werden.
+- Die wesentlichen Informationsbereiche sollen als übersichtliche Karten oder zusammenhängende Flächen dargestellt werden.
+- Die Bedienung muss auf der vorhandenen Dienstplanfunktion basieren und darf keine zusätzlichen fachlichen Anforderungen erzeugen.
+- Für die Haupttabelle sollen insbesondere Filterbarkeit, feste Überschriften oder Spalten, klare Auswahlzustände, Lesbarkeit bei großen Datenmengen und eine sinnvolle Darstellung auf unterschiedlichen Bildschirmgrößen berücksichtigt werden.
+- Die folgenden Frameworks können als Alternative oder Ergänzung bewertet werden:
+  - **WinForms mit Krypton oder ReaLTaiizor:** geringerer Umbauaufwand bei moderneren Standardcontrols.
+  - **WPF mit HandyControls:** vorgefertigte moderne WPF-Controls mit überschaubarem Einführungsaufwand.
+  - **Telerik, Syncfusion oder DevExpress:** leistungsfähige Datenraster, Kalender und Themes, sofern Lizenzierung und Kosten freigegeben sind.
+  - **Avalonia:** moderne, plattformübergreifende UI-Alternative, jedoch mit größerem Umbau und geringerer Verfügbarkeit nativer Office-Integration.
+  - **.NET MAUI:** grundsätzlich modern, aber für die vorhandene lokale Windows-Dienstplan-Tabelle weniger geeignet als WPF.
+- Die Entscheidung für ein UI-Framework muss das bestehende Datenmodell, Excel-Import und -Export, SQLite, Outlook und die portable Bereitstellungsform berücksichtigen.
+- Falls WPF oder ein anderes modernes Framework gewählt wird, sollen Core-Logik und Datenzugriff weitgehend unverändert bleiben.

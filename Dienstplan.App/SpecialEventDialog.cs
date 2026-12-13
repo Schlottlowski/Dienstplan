@@ -17,6 +17,7 @@ public sealed class SpecialEventDialog : Form
     public SpecialEventDialog(DateOnly initialDate)
     {
         Text = "Sonderveranstaltung manuell hinzufügen";
+        AppTheme.ApplyDialog(this);
         StartPosition = FormStartPosition.CenterParent;
         Size = new Size(520, 520);
         MinimumSize = new Size(520, 520);
@@ -25,6 +26,7 @@ public sealed class SpecialEventDialog : Form
         MinimizeBox = false;
         _date.Value = initialDate.ToDateTime(TimeOnly.MinValue);
         BuildLayout();
+        AppTheme.ApplyControls(this);
     }
 
     public SpecialEvent? Result { get; private set; }

@@ -52,7 +52,7 @@ Die technische Umsetzung erfolgt schrittweise in priorisierter Reihenfolge.
 
 ## 5. Portable Bereitstellung vorbereiten
 
-- WinForms-Anwendung als portable, selbststaendige Windows-EXE veroeffentlichen.
+- Desktop-Anwendung als portable, selbststaendige Windows-EXE veroeffentlichen.
 - Keine Installation und keine Administratorrechte voraussetzen.
 - Datenordner beim ersten Start beziehungsweise bei der Auswahl pruefen.
 - Schreibzugriff und SQLite-WAL-Dateien auf dem Ziel-PC testen.

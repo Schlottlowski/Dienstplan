@@ -46,6 +46,7 @@ public sealed class ExcelExportDialog : Form
     public ExcelExportDialog()
     {
         Text = "Excel-Export";
+        AppTheme.ApplyDialog(this);
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -106,6 +107,7 @@ public sealed class ExcelExportDialog : Form
         AcceptButton = okButton;
         CancelButton = cancelButton;
         Controls.Add(layout);
+        AppTheme.ApplyControls(this);
 
         _custom.CheckedChanged += (_, _) =>
         {

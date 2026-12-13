@@ -50,6 +50,7 @@ public partial class Form1 : Form
     {
         InitializeComponent();
         Text = "Dienstplan";
+        AppTheme.ApplyForm(this);
         StartPosition = FormStartPosition.CenterScreen;
         WindowState = FormWindowState.Maximized;
         _month = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1);
@@ -66,6 +67,8 @@ public partial class Form1 : Form
     private void BuildLayout()
     {
         _toolbar.GripStyle = ToolStripGripStyle.Hidden;
+        AppTheme.StyleToolbar(_toolbar);
+        _toolbar.RenderMode = ToolStripRenderMode.Professional;
         _toolbar.Items.Add(_saveButton);
         _toolbar.Items.Add(new ToolStripSeparator());
         _toolbar.Items.Add(_previousButton);
@@ -114,7 +117,9 @@ public partial class Form1 : Form
 
         _monthLabel.Font = new Font(Font.FontFamily, 14f, FontStyle.Bold);
         _monthLabel.Dock = DockStyle.Top;
-        _monthLabel.Height = 36;
+        _monthLabel.Height = 52;
+        _monthLabel.BackColor = AppTheme.Surface;
+        _monthLabel.ForeColor = AppTheme.Ink;
         _monthLabel.TextAlign = ContentAlignment.MiddleCenter;
 
         _grid.Dock = DockStyle.Fill;
@@ -128,6 +133,7 @@ public partial class Form1 : Form
         _grid.ColumnHeadersHeight = 42;
         _grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
         _grid.DataError += (_, _) => { };
+        AppTheme.StyleGrid(_grid);
         _grid.CellBeginEdit += Grid_CellBeginEdit;
         _grid.CellEndEdit += Grid_CellEndEdit;
         _grid.CellValueChanged += Grid_CellValueChanged;
@@ -135,19 +141,27 @@ public partial class Form1 : Form
         _grid.CellDoubleClick += Grid_CellDoubleClick;
 
         _warningsPanel.Dock = DockStyle.Right;
-        _warningsPanel.Width = 260;
-        _warningsPanel.Padding = new Padding(6);
+        _warningsPanel.Width = 280;
+        _warningsPanel.Padding = new Padding(10);
+        _warningsPanel.BackColor = AppTheme.Surface;
         _warningList.Dock = DockStyle.Fill;
         _warningList.IntegralHeight = false;
+        _warningList.BackColor = AppTheme.Surface;
+        _warningList.BorderStyle = BorderStyle.None;
+        _warningList.Font = AppTheme.BodyFont;
         _warningList.DoubleClick += WarningList_DoubleClick;
         _warningsPanel.Controls.Add(_warningList);
         _warningsTitle.Dock = DockStyle.Fill;
         _warningsTitle.Text = "Warnungen";
         _warningsTitle.Font = new Font(Font.FontFamily, 10f, FontStyle.Bold);
+        _warningsTitle.ForeColor = AppTheme.Accent;
         _warningsTitle.TextAlign = ContentAlignment.MiddleLeft;
         _warningsToggleButton.Dock = DockStyle.Right;
         _warningsToggleButton.Width = 30;
         _warningsToggleButton.FlatStyle = FlatStyle.Flat;
+        _warningsToggleButton.FlatAppearance.BorderSize = 0;
+        _warningsToggleButton.BackColor = AppTheme.Surface;
+        _warningsToggleButton.ForeColor = AppTheme.Accent;
         _warningsToggleButton.Click += (_, _) => SetWarningsExpanded(!_warningsExpanded);
         var warningHeader = new Panel
         {
@@ -560,12 +574,14 @@ public partial class Form1 : Form
     private void StyleDateRow(DataGridViewRow row, DateOnly date)
     {
         if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
-            row.DefaultCellStyle.BackColor = Color.FromArgb(245, 245, 245);
+            row.DefaultCellStyle.BackColor = Color.FromArgb(248, 249, 251);
         if (date == DateOnly.FromDateTime(DateTime.Today))
         {
-            row.DefaultCellStyle.BackColor = Color.FromArgb(225, 240, 255);
+            row.DefaultCellStyle.BackColor = AppTheme.Today;
             row.DefaultCellStyle.Font = _todayFont;
         }
+
+        row.Height = 38;
     }
 
     private static string FormatTime(ResolvedShift shift)
@@ -1189,9 +1205,9 @@ public partial class Form1 : Form
 
         e.CellStyle.BackColor = e.Value?.ToString() switch
         {
-            "Shift1" or "Shift2" => Color.FromArgb(226, 242, 226),
-            "Vacation" => Color.FromArgb(222, 235, 247),
-            "Sick" => Color.FromArgb(252, 228, 214),
+            "Shift1" or "Shift2" => AppTheme.Work,
+            "Vacation" => AppTheme.Vacation,
+            "Sick" => AppTheme.Sick,
             _ => e.CellStyle.BackColor
         };
     }
