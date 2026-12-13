@@ -26,10 +26,8 @@ dotnet run --project .\Dienstplan.App\Dienstplan.App.csproj
 Mitarbeitende, Ferien, Schulkinowochen und Einstellungen werden übernommen;
 bereits eingetragene Schichten werden nicht importiert.
 
-Die Dienstplanansicht startet standardmäßig als Mitarbeitenden-Matrix: Tage stehen
-in den Zeilen, Mitarbeitende in den Spalten. Pro Zelle kann Schicht 1, Schicht 2,
-Urlaub oder Krankheit ausgewählt werden; freie Zellen bleiben leer. Über
-„Zur Schichtansicht“ lässt sich zur bisherigen Ansicht wechseln. Die Auswahl der
+Die Dienstplanansicht startet standardmäßig in der Schichtansicht. Über
+„Zur Mitarbeitenden-Matrix“ lässt sich zur Matrix wechseln; die Auswahl der
 Ansicht bleibt gespeichert.
 
 Lokale Datenbanken und Build-Artefakte werden nicht versioniert.

@@ -64,6 +64,126 @@ public sealed class ShiftPlanEngine
         return startWithDay < eventEndWithDay && endWithDay > eventStart;
     }
 
+    public IReadOnlyList<RuleWarning> GetRuleWarnings(
+        DateOnly date,
+        ShiftAssignment shift1,
+        ShiftAssignment shift2,
+        IEnumerable<SpecialEvent>? events)
+    {
+        var result = new List<RuleWarning>();
+        var resolvedShift1 = Resolve(date, ShiftType.Shift1, shift1);
+        var resolvedShift2 = Resolve(date, ShiftType.Shift2, shift2, shift1);
+
+        foreach (var eventItem in events ?? Array.Empty<SpecialEvent>())
+        {
+            if (eventItem.StartTime is null)
+            {
+                result.Add(new RuleWarning(date, null, "Fehlende Uhrzeit"));
+                continue;
+            }
+
+            var eventTime = new DateTimeOffset(
+                date.Year,
+                date.Month,
+                date.Day,
+                eventItem.StartTime.Value.Hours,
+                eventItem.StartTime.Value.Minutes,
+                0,
+                TimeSpan.Zero);
+
+            var shift1Matches = HasOverlappingShift(eventTime, resolvedShift1);
+            var shift2Matches = HasOverlappingShift(eventTime, resolvedShift2);
+
+            if (!shift1Matches && !shift2Matches)
+            {
+                var affectedShift = eventItem.StartTime.Value <= resolvedShift1.Start
+                    ? ShiftType.Shift1
+                    : eventItem.StartTime.Value >= resolvedShift2.Start ||
+                      resolvedShift2.EndsNextDay
+                        ? ShiftType.Shift2
+                        : ShiftType.Shift1;
+                result.Add(new RuleWarning(
+                    date,
+                    affectedShift,
+                    $"Event außerhalb der regulären Schichtzeiten: {eventItem.StartTime.Value:h\\:mm}"));
+            }
+            else
+            {
+                if (shift1Matches && string.IsNullOrWhiteSpace(shift1.EmployeeId))
+                {
+                    result.Add(new RuleWarning(
+                        date,
+                        ShiftType.Shift1,
+                        "Eventbesetzungs- oder Schichtkonflikt"));
+                }
+
+                if (shift2Matches && string.IsNullOrWhiteSpace(shift2.EmployeeId))
+                {
+                    result.Add(new RuleWarning(
+                        date,
+                        ShiftType.Shift2,
+                        "Eventbesetzungs- oder Schichtkonflikt"));
+                }
+            }
+        }
+
+        AddManualTimeDeviationWarning(result, date, ShiftType.Shift1, shift1, resolvedShift1, null);
+        AddManualTimeDeviationWarning(result, date, ShiftType.Shift2, shift2, resolvedShift2, shift1);
+
+        return result
+            .GroupBy(warning => (warning.Date, warning.Shift, warning.Message))
+            .Select(group => group.First())
+            .ToArray();
+    }
+
+    private void AddManualTimeDeviationWarning(
+        ICollection<RuleWarning> result,
+        DateOnly date,
+        ShiftType shift,
+        ShiftAssignment assignment,
+        ResolvedShift resolved,
+        ShiftAssignment? shift1Assignment)
+    {
+        if (assignment.StartIsManual && assignment.ManualStart is not null)
+        {
+            var automaticStart = shift == ShiftType.Shift1
+                ? GetShift1Start(date)
+                : GetShift2Start(date, GetShift1End(date, shift1Assignment), null);
+            AddDeviationWarning(result, date, shift, "Beginn", automaticStart, resolved.Start);
+        }
+
+        if (assignment.EndIsManual && assignment.ManualEnd is not null)
+        {
+            var automaticEnd = shift == ShiftType.Shift1
+                ? GetShift1End(date, null)
+                : GetShift2End(date);
+            AddDeviationWarning(result, date, shift, "Ende", automaticEnd, resolved.End);
+        }
+    }
+
+    private void AddDeviationWarning(
+        ICollection<RuleWarning> result,
+        DateOnly date,
+        ShiftType shift,
+        string boundary,
+        TimeSpan automatic,
+        TimeSpan manual)
+    {
+        var automaticMinutes = (int)Math.Round(automatic.TotalMinutes);
+        var manualMinutes = (int)Math.Round(manual.TotalMinutes);
+        if (automaticMinutes == 0 && manualMinutes == 0)
+            return;
+
+        var difference = Math.Abs(manualMinutes - automaticMinutes);
+        if (difference > _settings.WarningThresholdMinutes)
+        {
+            result.Add(new RuleWarning(
+                date,
+                shift,
+                $"Zeitabweichung {boundary}: {difference} Minuten über Warngrenze ({_settings.WarningThresholdMinutes} Minuten)"));
+        }
+    }
+
     public decimal CalculateWorkedHours(ResolvedShift shift)
     {
         var start = (decimal)shift.Start.TotalHours;

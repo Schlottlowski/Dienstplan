@@ -74,7 +74,7 @@ public sealed class AppDatabase : IDisposable
 
             CREATE TABLE IF NOT EXISTS employee_day_assignments (
                 date TEXT NOT NULL,
-                employee_id TEXT NOT NULL,
+                employee_id TEXT,
                 shift INTEGER,
                 kind INTEGER NOT NULL,
                 PRIMARY KEY (date, employee_id),
@@ -118,6 +118,16 @@ public sealed class AppDatabase : IDisposable
                 remarks TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY (source_key, presentation_index)
             );
+
+            CREATE TABLE IF NOT EXISTS change_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                changed_at TEXT NOT NULL,
+                target TEXT NOT NULL,
+                previous_value TEXT NOT NULL,
+                new_value TEXT NOT NULL,
+                change_kind TEXT NOT NULL,
+                source TEXT NOT NULL
+            );
             """;
         command.ExecuteNonQuery();
 
@@ -137,6 +147,8 @@ public sealed class AppDatabase : IDisposable
             ON CONFLICT(key) DO NOTHING;
             """;
         migration.ExecuteNonQuery();
+        MigrateEmployeeDayAssignmentsNullableEmployeeId();
+        EnsureSection8Schema();
     }
 
     public bool HasInitialExcelImport()
@@ -163,8 +175,11 @@ public sealed class AppDatabase : IDisposable
         command.ExecuteNonQuery();
     }
 
-    public void SaveEmployee(Employee employee)
+    public string SaveEmployee(Employee employee)
     {
+        var id = string.IsNullOrWhiteSpace(employee.Id)
+            ? GenerateEmployeeId()
+            : employee.Id;
         using var command = _connection.CreateCommand();
         command.CommandText = """
             INSERT INTO employees (id, name, active, role, sort_order, email)
@@ -176,13 +191,43 @@ public sealed class AppDatabase : IDisposable
                 sort_order = excluded.sort_order,
                 email = excluded.email;
             """;
-        command.Parameters.AddWithValue("$id", employee.Id);
+        command.Parameters.AddWithValue("$id", id);
         command.Parameters.AddWithValue("$name", employee.Name);
         command.Parameters.AddWithValue("$active", employee.Active ? 1 : 0);
         command.Parameters.AddWithValue("$role", employee.Role);
         command.Parameters.AddWithValue("$sortOrder", employee.Order);
         command.Parameters.AddWithValue("$email", employee.Email);
         command.ExecuteNonQuery();
+        return id;
+    }
+
+    public void DeleteEmployee(string employeeId, DateOnly today)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(employeeId);
+
+        using var transaction = _connection.BeginTransaction();
+        using var command = _connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE shifts
+            SET employee_id = NULL
+            WHERE employee_id = $employeeId;
+
+            UPDATE employee_day_assignments
+            SET employee_id = NULL
+            WHERE employee_id = $employeeId
+              AND date < $today;
+
+            DELETE FROM employee_day_assignments
+            WHERE employee_id = $employeeId;
+
+            DELETE FROM employees
+            WHERE id = $employeeId;
+            """;
+        command.Parameters.AddWithValue("$employeeId", employeeId);
+        command.Parameters.AddWithValue("$today", today.ToString("yyyy-MM-dd"));
+        command.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     public IReadOnlyList<Employee> LoadEmployees()
@@ -208,6 +253,97 @@ public sealed class AppDatabase : IDisposable
         return employees;
     }
 
+    private string GenerateEmployeeId()
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var command = _connection.CreateCommand())
+        {
+            command.CommandText = "SELECT id FROM employees;";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+                ids.Add(reader.GetString(0));
+        }
+
+        var nextNumber = ids
+            .Where(id => id.StartsWith("MA", StringComparison.OrdinalIgnoreCase))
+            .Select(id => int.TryParse(id.AsSpan(2), out var number) ? number : 0)
+            .DefaultIfEmpty(0)
+            .Max() + 1;
+
+        string id;
+        do
+        {
+            id = $"MA{nextNumber++:000}";
+        } while (ids.Contains(id));
+
+        return id;
+    }
+
+    private void MigrateEmployeeDayAssignmentsNullableEmployeeId()
+    {
+        var employeeIdIsRequired = false;
+        using (var command = _connection.CreateCommand())
+        {
+            command.CommandText = "PRAGMA table_info(employee_day_assignments);";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                if (reader.GetString(1) == "employee_id")
+                    employeeIdIsRequired = reader.GetInt32(3) != 0;
+            }
+        }
+
+        if (!employeeIdIsRequired)
+            return;
+
+        using var transaction = _connection.BeginTransaction();
+        using var migration = _connection.CreateCommand();
+        migration.Transaction = transaction;
+        migration.CommandText = """
+            CREATE TABLE employee_day_assignments_new (
+                date TEXT NOT NULL,
+                employee_id TEXT,
+                shift INTEGER,
+                kind INTEGER NOT NULL,
+                PRIMARY KEY (date, employee_id),
+                FOREIGN KEY (employee_id) REFERENCES employees(id)
+            );
+
+            INSERT INTO employee_day_assignments_new (date, employee_id, shift, kind)
+            SELECT date, employee_id, shift, kind
+            FROM employee_day_assignments;
+
+            DROP TABLE employee_day_assignments;
+            ALTER TABLE employee_day_assignments_new RENAME TO employee_day_assignments;
+            """;
+        migration.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    private void EnsureSection8Schema()
+    {
+        EnsureColumn("settings", "warning_threshold_minutes", "INTEGER NOT NULL DEFAULT 30");
+        EnsureColumn("special_events", "manual_fields_json", "TEXT NOT NULL DEFAULT '[]'");
+        EnsureColumn("special_events", "imported_snapshot_json", "TEXT NOT NULL DEFAULT '{}'");
+    }
+
+    private void EnsureColumn(string tableName, string columnName, string definition)
+    {
+        using var pragma = _connection.CreateCommand();
+        pragma.CommandText = $"PRAGMA table_info({tableName});";
+        using var reader = pragma.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), columnName, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+        reader.Close();
+
+        using var alter = _connection.CreateCommand();
+        alter.CommandText = $"ALTER TABLE {tableName} ADD COLUMN {columnName} {definition};";
+        alter.ExecuteNonQuery();
+    }
+
     public void SaveSettings(DienstplanSettings settings)
     {
         using var command = _connection.CreateCommand();
@@ -221,10 +357,12 @@ public sealed class AppDatabase : IDisposable
                 friday_saturday_shift2_end_ticks,
                 school_cinema_shift1_start_ticks,
                 vacation_hours,
-                sick_hours
+                sick_hours,
+                warning_threshold_minutes
             ) VALUES (
                 1, $shift1Start, $shift1End, $shift2Start, $shift2End,
-                $fridayEnd, $schoolStart, $vacationHours, $sickHours
+                $fridayEnd, $schoolStart, $vacationHours, $sickHours,
+                $warningThreshold
             )
             ON CONFLICT(id) DO UPDATE SET
                 shift1_start_ticks = excluded.shift1_start_ticks,
@@ -234,7 +372,8 @@ public sealed class AppDatabase : IDisposable
                 friday_saturday_shift2_end_ticks = excluded.friday_saturday_shift2_end_ticks,
                 school_cinema_shift1_start_ticks = excluded.school_cinema_shift1_start_ticks,
                 vacation_hours = excluded.vacation_hours,
-                sick_hours = excluded.sick_hours;
+                sick_hours = excluded.sick_hours,
+                warning_threshold_minutes = excluded.warning_threshold_minutes;
             """;
         command.Parameters.AddWithValue("$shift1Start", settings.Shift1Start.Ticks);
         command.Parameters.AddWithValue("$shift1End", settings.Shift1End.Ticks);
@@ -244,6 +383,7 @@ public sealed class AppDatabase : IDisposable
         command.Parameters.AddWithValue("$schoolStart", settings.SchoolCinemaShift1Start.Ticks);
         command.Parameters.AddWithValue("$vacationHours", settings.VacationHours.ToString(System.Globalization.CultureInfo.InvariantCulture));
         command.Parameters.AddWithValue("$sickHours", settings.SickHours.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$warningThreshold", settings.WarningThresholdMinutes);
         command.ExecuteNonQuery();
     }
 
@@ -254,7 +394,8 @@ public sealed class AppDatabase : IDisposable
             SELECT
                 shift1_start_ticks, shift1_end_ticks, shift2_start_ticks,
                 shift2_end_ticks, friday_saturday_shift2_end_ticks,
-                school_cinema_shift1_start_ticks, vacation_hours, sick_hours
+                school_cinema_shift1_start_ticks, vacation_hours, sick_hours,
+                warning_threshold_minutes
             FROM settings
             WHERE id = 1;
             """;
@@ -271,7 +412,8 @@ public sealed class AppDatabase : IDisposable
             FridaySaturdayShift2End = TimeSpan.FromTicks(reader.GetInt64(4)),
             SchoolCinemaShift1Start = TimeSpan.FromTicks(reader.GetInt64(5)),
             VacationHours = decimal.Parse(reader.GetString(6), System.Globalization.CultureInfo.InvariantCulture),
-            SickHours = decimal.Parse(reader.GetString(7), System.Globalization.CultureInfo.InvariantCulture)
+            SickHours = decimal.Parse(reader.GetString(7), System.Globalization.CultureInfo.InvariantCulture),
+            WarningThresholdMinutes = reader.GetInt32(8)
         };
     }
 
@@ -359,7 +501,7 @@ public sealed class AppDatabase : IDisposable
         {
             assignments.Add(new EmployeeDayAssignment(
                 DateOnly.ParseExact(reader.GetString(0), "yyyy-MM-dd"),
-                reader.GetString(1),
+                reader.IsDBNull(1) ? null : reader.GetString(1),
                 reader.IsDBNull(2) ? null : (ShiftType)reader.GetInt32(2),
                 (AssignmentKind)reader.GetInt32(3)));
         }
@@ -371,9 +513,18 @@ public sealed class AppDatabase : IDisposable
         DateOnly to,
         IEnumerable<EmployeeDayAssignment> assignments)
     {
-        var values = assignments
+        var scopedAssignments = assignments
             .Where(assignment => assignment.Date >= from && assignment.Date <= to)
             .ToArray();
+        var namedAssignments = scopedAssignments
+            .Where(assignment => assignment.EmployeeId is not null)
+            .GroupBy(assignment => (assignment.Date, EmployeeId: assignment.EmployeeId))
+            .Select(group => group.Last())
+            .ToArray();
+        var anonymousAssignments = scopedAssignments
+            .Where(assignment => assignment.EmployeeId is null)
+            .ToArray();
+        var values = namedAssignments.Concat(anonymousAssignments).ToArray();
         using var transaction = _connection.BeginTransaction();
 
         using (var delete = _connection.CreateCommand())
@@ -403,7 +554,7 @@ public sealed class AppDatabase : IDisposable
             foreach (var assignment in values)
             {
                 dateParameter.Value = assignment.Date.ToString("yyyy-MM-dd");
-                employeeParameter.Value = assignment.EmployeeId;
+                employeeParameter.Value = (object?)assignment.EmployeeId ?? DBNull.Value;
                 shiftParameter.Value = assignment.Shift.HasValue
                     ? (int)assignment.Shift.Value
                     : DBNull.Value;
@@ -443,11 +594,13 @@ public sealed class AppDatabase : IDisposable
             INSERT INTO special_events (
                 source_key, presentation_index, source_row, event_date,
                 start_time_ticks, imported_start_time_ticks, start_time_is_manual,
-                kind, cinema, film35, price, visitors, contact, remarks
+                kind, cinema, film35, price, visitors, contact, remarks,
+                manual_fields_json, imported_snapshot_json
             ) VALUES (
                 $sourceKey, $presentationIndex, $sourceRow, $date,
                 $startTime, $importedStartTime, $startManual,
-                $kind, $cinema, $film35, $price, $visitors, $contact, $remarks
+                $kind, $cinema, $film35, $price, $visitors, $contact, $remarks,
+                $manualFields, $importedSnapshot
             )
             ON CONFLICT(source_key, presentation_index) DO UPDATE SET
                 source_row = excluded.source_row,
@@ -461,7 +614,9 @@ public sealed class AppDatabase : IDisposable
                 price = excluded.price,
                 visitors = excluded.visitors,
                 contact = excluded.contact,
-                remarks = excluded.remarks;
+                remarks = excluded.remarks,
+                manual_fields_json = excluded.manual_fields_json,
+                imported_snapshot_json = excluded.imported_snapshot_json;
             """;
         command.Parameters.AddWithValue("$sourceKey", specialEvent.SourceKey);
         command.Parameters.AddWithValue("$presentationIndex", specialEvent.PresentationIndex);
@@ -477,6 +632,8 @@ public sealed class AppDatabase : IDisposable
         command.Parameters.AddWithValue("$visitors", specialEvent.Visitors);
         command.Parameters.AddWithValue("$contact", specialEvent.Contact);
         command.Parameters.AddWithValue("$remarks", specialEvent.Remarks);
+        command.Parameters.AddWithValue("$manualFields", specialEvent.ManualFieldsJson);
+        command.Parameters.AddWithValue("$importedSnapshot", specialEvent.ImportedSnapshotJson);
         command.ExecuteNonQuery();
     }
 
@@ -487,7 +644,8 @@ public sealed class AppDatabase : IDisposable
         command.CommandText = """
             SELECT source_key, presentation_index, source_row, event_date,
                    start_time_ticks, imported_start_time_ticks, start_time_is_manual,
-                   kind, cinema, film35, price, visitors, contact, remarks
+                   kind, cinema, film35, price, visitors, contact, remarks,
+                   manual_fields_json, imported_snapshot_json
             FROM special_events
             WHERE ($from IS NULL OR event_date >= $from)
               AND ($to IS NULL OR event_date <= $to)
@@ -513,7 +671,9 @@ public sealed class AppDatabase : IDisposable
                 Price = reader.GetString(10),
                 Visitors = reader.GetString(11),
                 Contact = reader.GetString(12),
-                Remarks = reader.GetString(13)
+                Remarks = reader.GetString(13),
+                ManualFieldsJson = reader.GetString(14),
+                ImportedSnapshotJson = reader.GetString(15)
             });
         }
         return events;
@@ -530,6 +690,99 @@ public sealed class AppDatabase : IDisposable
         command.Parameters.AddWithValue("$sourceKey", sourceKey);
         command.Parameters.AddWithValue("$presentationIndex", presentationIndex);
         command.ExecuteNonQuery();
+    }
+
+    public void SaveChangeLog(
+        string target,
+        string previousValue,
+        string newValue,
+        string changeKind,
+        string source)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO change_log (
+                changed_at, target, previous_value, new_value, change_kind, source
+            ) VALUES (
+                $changedAt, $target, $previousValue, $newValue, $changeKind, $source
+            );
+            """;
+        command.Parameters.AddWithValue("$changedAt", DateTimeOffset.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue("$target", target);
+        command.Parameters.AddWithValue("$previousValue", previousValue);
+        command.Parameters.AddWithValue("$newValue", newValue);
+        command.Parameters.AddWithValue("$changeKind", changeKind);
+        command.Parameters.AddWithValue("$source", source);
+        command.ExecuteNonQuery();
+    }
+
+    public IReadOnlyList<ChangeLogEntry> LoadChangeLog(int limit = 500)
+    {
+        var entries = new List<ChangeLogEntry>();
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, changed_at, target, previous_value, new_value, change_kind, source
+            FROM change_log
+            ORDER BY id DESC
+            LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$limit", limit);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            entries.Add(new ChangeLogEntry(
+                reader.GetInt64(0),
+                DateTimeOffset.Parse(reader.GetString(1)),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetString(4),
+                reader.GetString(5),
+                reader.GetString(6)));
+        }
+        return entries;
+    }
+
+    public HolidayUpdateResult ReplaceImportedHolidays(
+        IReadOnlyList<Holiday> imported,
+        bool applyChanges)
+    {
+        var existing = LoadHolidays();
+        var manualConflicts = existing
+            .Where(h => h.Manual)
+            .Where(manual => imported.Any(incoming =>
+                incoming.Name == manual.Name &&
+                (incoming.From != manual.From || incoming.To != manual.To)))
+            .ToList();
+
+        if (!applyChanges)
+            return new HolidayUpdateResult(imported, manualConflicts, 0);
+
+        using var transaction = _connection.BeginTransaction();
+        using var command = _connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM holidays WHERE manual = 0;";
+        command.ExecuteNonQuery();
+
+        foreach (var holiday in imported)
+        {
+            if (existing.Any(h => h.Manual &&
+                                  h.Name == holiday.Name &&
+                                  h.From == holiday.From &&
+                                  h.To == holiday.To))
+                continue;
+
+            command.CommandText = """
+                INSERT INTO holidays (name, date_from, date_to, manual)
+                VALUES ($name, $from, $to, 0);
+                """;
+            command.Parameters.Clear();
+            command.Parameters.AddWithValue("$name", holiday.Name);
+            command.Parameters.AddWithValue("$from", holiday.From.ToString("yyyy-MM-dd"));
+            command.Parameters.AddWithValue("$to", holiday.To.ToString("yyyy-MM-dd"));
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+        return new HolidayUpdateResult(imported, manualConflicts, imported.Count);
     }
 
     public void AddHoliday(string name, DateOnly from, DateOnly to, bool manual)

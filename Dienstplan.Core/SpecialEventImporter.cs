@@ -1,4 +1,5 @@
 using ClosedXML.Excel;
+using System.Text.Json;
 
 namespace Dienstplan.Core;
 
@@ -29,10 +30,14 @@ public sealed class SpecialEventImporter
         var events = ParseEvents(sheet);
 
         var conflicts = new List<SpecialEvent>();
+        var fieldConflicts = new List<SpecialEventFieldConflict>();
         var incomingKeys = new HashSet<(string SourceKey, int PresentationIndex)>();
         foreach (var incoming in events)
         {
             incomingKeys.Add((incoming.SourceKey, incoming.PresentationIndex));
+            incoming.ImportedSnapshotJson = CreateImportedSnapshot(incoming);
+            if (incoming.ManualFieldsJson == "[]")
+                incoming.ManualFieldsJson = "[]";
             var existing = _database.LoadSpecialEvents()
                 .FirstOrDefault(e =>
                     e.SourceKey == incoming.SourceKey &&
@@ -48,19 +53,42 @@ public sealed class SpecialEventImporter
                 existing.StartTime != incoming.StartTime)
                 conflicts.Add(existing);
 
+            var manualFields = ParseManualFields(existing);
+            if (existing.StartTimeIsManual)
+                manualFields.Add("StartTime");
+
+            var originalSnapshot = ParseSnapshot(existing.ImportedSnapshotJson);
+            foreach (var field in manualFields)
+            {
+                var manualValue = GetFieldValue(existing, field);
+                var originalValue = originalSnapshot.TryGetValue(field, out var original)
+                    ? original
+                    : GetFieldValue(existing, field);
+                var newValue = GetFieldValue(incoming, field);
+                if (!string.Equals(originalValue, newValue, StringComparison.Ordinal))
+                    fieldConflicts.Add(new SpecialEventFieldConflict(
+                        incoming.SourceKey,
+                        incoming.PresentationIndex,
+                        field,
+                        originalValue,
+                        manualValue,
+                        newValue));
+            }
+
             if (!existing.StartTimeIsManual)
             {
                 existing.StartTime = incoming.StartTime;
                 existing.ImportedStartTime = incoming.StartTime;
             }
             existing.Date = incoming.Date;
-            existing.Kind = incoming.Kind;
-            existing.Cinema = incoming.Cinema;
-            existing.Film35 = incoming.Film35;
-            existing.Price = incoming.Price;
-            existing.Visitors = incoming.Visitors;
-            existing.Contact = incoming.Contact;
-            existing.Remarks = incoming.Remarks;
+            if (!manualFields.Contains("Kind")) existing.Kind = incoming.Kind;
+            if (!manualFields.Contains("Cinema")) existing.Cinema = incoming.Cinema;
+            if (!manualFields.Contains("Film35")) existing.Film35 = incoming.Film35;
+            if (!manualFields.Contains("Price")) existing.Price = incoming.Price;
+            if (!manualFields.Contains("Visitors")) existing.Visitors = incoming.Visitors;
+            if (!manualFields.Contains("Contact")) existing.Contact = incoming.Contact;
+            if (!manualFields.Contains("Remarks")) existing.Remarks = incoming.Remarks;
+            existing.ImportedSnapshotJson = incoming.ImportedSnapshotJson;
             _database.SaveSpecialEvent(existing);
         }
 
@@ -71,8 +99,64 @@ public sealed class SpecialEventImporter
         }
 
         SetSourcePath(workbookPath);
-        return new SpecialEventImportResult(events.Count, conflicts.Count, conflicts);
+        return new SpecialEventImportResult(events.Count, conflicts.Count, conflicts, fieldConflicts);
     }
+
+    private static string CreateImportedSnapshot(SpecialEvent eventItem)
+    {
+        var snapshot = new Dictionary<string, string>
+        {
+            ["StartTime"] = eventItem.StartTime?.ToString(@"hh\:mm") ?? "",
+            ["Kind"] = eventItem.Kind,
+            ["Cinema"] = eventItem.Cinema,
+            ["Film35"] = eventItem.Film35,
+            ["Price"] = eventItem.Price,
+            ["Visitors"] = eventItem.Visitors,
+            ["Contact"] = eventItem.Contact,
+            ["Remarks"] = eventItem.Remarks
+        };
+        return JsonSerializer.Serialize(snapshot);
+    }
+
+    private static Dictionary<string, string> ParseSnapshot(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(json)
+                ?? new Dictionary<string, string>();
+        }
+        catch
+        {
+            return new Dictionary<string, string>();
+        }
+    }
+
+    private static HashSet<string> ParseManualFields(SpecialEvent eventItem)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<HashSet<string>>(eventItem.ManualFieldsJson)
+                ?? new HashSet<string>(StringComparer.Ordinal);
+        }
+        catch
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+    }
+
+    private static string GetFieldValue(SpecialEvent eventItem, string field)
+        => field switch
+        {
+            "StartTime" => eventItem.StartTime?.ToString(@"hh\:mm") ?? "",
+            "Kind" => eventItem.Kind,
+            "Cinema" => eventItem.Cinema,
+            "Film35" => eventItem.Film35,
+            "Price" => eventItem.Price,
+            "Visitors" => eventItem.Visitors,
+            "Contact" => eventItem.Contact,
+            "Remarks" => eventItem.Remarks,
+            _ => ""
+        };
 
     public static IReadOnlyList<SpecialEvent> ParseEvents(IXLWorksheet sheet)
     {

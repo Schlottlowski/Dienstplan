@@ -25,6 +25,9 @@ Die bisherige Empfehlung nennt C#/.NET, WinForms, SQLite und ClosedXML als mögl
 - Die Anzahl der Mitarbeitenden ist frei wählbar; die bisherige Obergrenze von 13 Personen soll nicht übernommen werden.
 - Das bisherige Gegenschicht-Paar Nicolai/Lotterschmid soll als Standard erhalten bleiben. Mitarbeitende und Zuordnungen sollen in der App verwaltbar sein.
 - Mitarbeiterdaten sollen mindestens ID, Name, Aktiv-Status, Rolle und Reihenfolge enthalten. E-Mail-Adressen werden für den Outlook-Entwurf benötigt.
+- Mitarbeiter-IDs werden beim Anlegen automatisch vergeben und sind nicht manuell änderbar.
+- Die Rolle wird über ein Dropdown mit „Vollzeit“ und „Aushilfe“ gewählt.
+- Mitarbeitende werden über eine Löschmöglichkeit entfernt; vergangene Schichten bleiben erhalten, aber ohne Personenbezug.
 - Die bestehende Dienstplanlogik (Gegenschicht, Endzeiten und Stundenberechnung) soll grundsätzlich erhalten bleiben.
 - Die Erstübernahme aus der bestehenden Arbeitsmappe ist einmalig und umfasst Mitarbeitende, Ferien, Schulkinowoche und Einstellungen. Bereits eingetragene Schichten werden bei dieser Übernahme nicht benötigt.
 - Ein Klick auf eine andere Person soll bei einer Wochenendschicht die komplementäre Schicht am selben Datum ergänzen, aber nur, wenn diese noch leer ist. Bestehende Einträge dürfen nicht überschrieben werden.
@@ -135,3 +138,140 @@ Vor dem produktiven Einsatz sind auf dem Ziel-PC zu prüfen:
 - Import und korrekte Interpretation anhand der tatsächlichen Quell- und Dienstplan-Arbeitsmappen.
 
 Diese Punkte sind technische Freigaben bzw. Tests und keine noch offenen fachlichen Anforderungen.
+
+## 8. Interface- und Verhaltensregeln für Schichtzeiten, Korrekturen und Warnungen
+
+Dieser Abschnitt konkretisiert die Darstellung und die Bedienungsabläufe. Bei Widersprüchen zwischen diesem Abschnitt und einem älteren Absatz gelten die nachfolgenden Regeln für manuelle Eingriffe und Konfliktbehandlung.
+
+### 8.1 Darstellung der Schichtzelle
+
+Eine Schichtzelle ist pro Tag und Schicht strukturiert wie folgt darzustellen:
+
+- Oben: zugewiesene Person.
+- In der Mitte/unten: effektive Schichtzeiten.
+- Zusatzzeile: kompakter Text für Hinweise und Ereignisse.
+- Ereignisse und Änderungen werden zusätzlich durch Symbole dargestellt.
+- Ein Symbol liefert über einen Tooltip die letzte Änderung oder den letzten relevanten Hinweis.
+
+Die Zelle soll auch mehrere Zustände gleichzeitig darstellen können:
+
+- Personenzuordnung.
+- Start- und Endzeit.
+- Manuelle Zeitänderung.
+- Ereignismarkierung.
+- Vorbereitungshinweis.
+- Warnungszustand.
+- Import- oder Korrekturhinweis.
+
+### 8.2 Ereignisse und Vorbereitungshinweise
+
+- Darstellungsart für Ereignisse: Symbole mit Tooltip und kompakter Textzeile.
+- Der kompakte Text enthält die für die Zelle relevanten Angaben zu Art, Kino und Uhrzeit.
+- Eine Vorstellung, die laut Zeitfenster beide Schichten betrifft, wird in beiden Schichten detailliert dargestellt.
+- In beiden betroffenen Zellen wird zusätzlich der Hinweis „Übergabe“ angezeigt.
+- Ein Vorbereitungshinweis wird in einer eigenen Zusatzzeile oder einem eigenen Symbol dargestellt.
+- Ist die vorhergehende Vorbereitungs-Schicht noch leer, bleibt der Vorbereitungshinweis in der leeren Zelle sichtbar und muss beim späteren Eintragen einer Person erhalten bleiben.
+
+### 8.3 Manuelle Schichtzeitänderungen
+
+Eine manuelle Änderung wird als eigener Zustand gespeichert und darf nicht durch eine automatische Neuberechnung still überschrieben werden.
+
+Bei einer Änderung, die eine abhängige Zeit beeinflusst, wird immer ein Konflikt- oder Zeitabgleichsdialog angezeigt. Das gilt insbesondere für:
+
+- Änderung des Endes von Schicht 1.
+- Automatische Neuberechnung des Beginns von Schicht 2 auf 30 Minuten vor dem Ende von Schicht 1.
+- Änderungen von allgemeinen Schichtregeln oder Einstellungen.
+- Änderungen der Schulkinowochen-Zeit.
+- Automatische Regeländerungen durch Ferien oder Jahrwechsel.
+
+Der Dialog muss mindestens enthalten:
+
+- Alte Zeit.
+- Neue vorgeschlagene Zeit.
+- Auflistung der abhängigen Schichtzeiten, die verändert würden.
+
+Der Dialog bietet mindestens folgende Aktionen:
+
+- „Automatisch übernehmen“
+- „Manuell behalten“
+- „Abbrechen“
+
+Keine Aktion darf implizit als „Manuell behalten“ oder „Automatisch übernehmen“ interpretiert werden. Der Nutzer muss seine Entscheidung treffen.
+
+### 8.4 Warnungen und Fehlerzustände
+
+Warnungen werden in einem seitlichen Warnungsfenster angezeigt. Jede Warnung enthält einen Sprung zur betroffenen Zelle.
+
+Warnungen sind insbesondere erforderlich für:
+
+- Fehlende Uhrzeit eines Eventtags.
+- Event außerhalb der regulären Schichtzeiten.
+- Eventbesetzungs- oder Schichtkonflikte.
+- Abweichung von einer konfigurierbaren Zeitgrenze.
+
+Fehlende Eventzeit:
+
+- Die App markiert alle an diesem Tag arbeitenden Personen.
+- Die App zeigt eine Warnung.
+- Das Beenden ist nur nach expliziter Bestätigung möglich.
+
+Event außerhalb regulärer Schichtzeiten:
+
+- Die betreffende Schicht wird als unvollständig behandelt.
+- Beim Beenden zeigt die App eine Warnung.
+- Das Beenden ist nur mit der Aktion „Trotzdem beenden“ möglich.
+
+Generelle Zeitabweichungswarnung:
+
+- Eine Warnung wird ab einer konfigurierbaren Grenze von über 30 Minuten ausgelöst.
+- Die Standardgrenze beträgt 30 Minuten.
+- Die Grenze wird in den Einstellungen verändert werden können.
+- Die 30-Minuten-Grenze ist ein Minuten-Schwellenwert und kein fest verankerter Spezialfall einer bestimmten Schicht.
+
+Warnungen sollen zusätzlich direkt in der betroffenen Schichtzelle durch ein Warnsymbol sichtbar sein.
+
+### 8.5 Import- und Korrekturkonflikte
+
+Wenn sich ein importierter Feldwert ändert und zuvor manuell korrigiert wurde, wird ein Konflikt angezeigt.
+
+- Grundsätzlich gilt ein Sammeldialog für alle Konflikte eines Imports.
+- Jede Konfliktzeile zeigt mindestens:
+  - Ursprünglichen Importwert.
+  - Aktuellen manuellen Wert.
+  - Neuen Quellwert.
+- Jeder Konflikt kann einzeln entschieden werden:
+  - „Neuen Wert übernehmen“
+  - „Manuelle Korrektur behalten“
+- Zusätzlich muss eine Voraboption für alle Konflikte verfügbar sein:
+  - Alle neuen Werte übernehmen.
+  - Alle manuellen Korrekturen behalten.
+- Ohne Nutzerentscheidung darf keine manuelle Korrektur still überschrieben werden.
+- Wenn sich der Quelldatensatz nicht geändert hat, bleibt eine bestehende manuelle Korrektur bestehen.
+
+### 8.6 Ferienaktualisierung
+
+Der Dialog zur Aktualisierung importierter Ferien enthält eine Zusammenfassung der Änderungen und bietet „Änderungen übernehmen“ sowie Ablehnen oder Abbrechen an.
+
+- Manuelle Ferieneinträge werden nicht still überschrieben.
+- Manuelle Einträge werden in der Konfliktliste einzeln geprüft.
+- Manuelle Einträge werden in Konflikten standardmäßig erhalten.
+- Abgerufene Änderungen werden erst nach bestätigter Übernahme angewendet.
+
+### 8.7 Nachvollziehbarkeit automatischer und manueller Änderungen
+
+Die folgenden Änderungen werden protokolliert:
+
+- Manuelle Zeitänderungen.
+- Importwerte und manuelle Importkorrekturen.
+- Automatische Zuordnungen von Events zu Schichten.
+
+Die Zelle erhält für solche protokollierten Änderungen ein Symbol mit Tooltip zur letzten Änderung.
+
+Die initiale Festlegung ist ein zustandsbezogener Verlauf, nicht zwingend eine vollständige Änderungsmaske. Für jede protokollierte Änderung sollen mindestens gespeichert werden:
+
+- Zeitpunkt der Änderung.
+- Betroffene Zelle oder betroffener Datensatz.
+- Vorheriger Wert.
+- Neuer Wert.
+- Art der Änderung: manuell oder automatisch.
+- Betroffene Quelle: Nutzer, Regel/Einstellung, Schulkino oder Excel-Import.

@@ -31,6 +31,7 @@ public sealed class DienstplanSettings
     public TimeSpan SchoolCinemaShift1Start { get; set; } = new(8, 0, 0);
     public decimal VacationHours { get; set; } = 8m;
     public decimal SickHours { get; set; } = 8m;
+    public int WarningThresholdMinutes { get; set; } = 30;
 }
 
 public sealed record SchoolCinemaPeriod(DateOnly From, DateOnly To);
@@ -46,6 +47,8 @@ public sealed class SpecialEvent
     public TimeSpan? StartTime { get; set; }
     public TimeSpan? ImportedStartTime { get; set; }
     public bool StartTimeIsManual { get; set; }
+    public string ManualFieldsJson { get; set; } = "[]";
+    public string ImportedSnapshotJson { get; set; } = "{}";
     public string Kind { get; set; } = "";
     public string Cinema { get; set; } = "";
     public string Film35 { get; set; } = "";
@@ -58,7 +61,39 @@ public sealed class SpecialEvent
 public sealed record SpecialEventImportResult(
     int ImportedCount,
     int ConflictCount,
-    IReadOnlyList<SpecialEvent> ConflictEvents);
+    IReadOnlyList<SpecialEvent> ConflictEvents,
+    IReadOnlyList<SpecialEventFieldConflict> FieldConflicts)
+{
+    public SpecialEventImportResult(
+        int importedCount,
+        int conflictCount,
+        IReadOnlyList<SpecialEvent> conflictEvents)
+        : this(importedCount, conflictCount, conflictEvents, Array.Empty<SpecialEventFieldConflict>())
+    {
+    }
+}
+
+public sealed record SpecialEventFieldConflict(
+    string SourceKey,
+    int PresentationIndex,
+    string FieldName,
+    string OriginalImportValue,
+    string ManualValue,
+    string NewSourceValue);
+
+public sealed record ChangeLogEntry(
+    long Id,
+    DateTimeOffset ChangedAt,
+    string Target,
+    string PreviousValue,
+    string NewValue,
+    string ChangeKind,
+    string Source);
+
+public sealed record HolidayUpdateResult(
+    IReadOnlyList<Holiday> Imported,
+    IReadOnlyList<Holiday> ManualConflicts,
+    int AppliedCount);
 
 public sealed class ShiftAssignment
 {
@@ -77,7 +112,7 @@ public sealed class ShiftAssignment
 
 public sealed record EmployeeDayAssignment(
     DateOnly Date,
-    string EmployeeId,
+    string? EmployeeId,
     ShiftType? Shift,
     AssignmentKind Kind);
 
@@ -87,3 +122,8 @@ public sealed record ResolvedShift(
     TimeSpan Start,
     TimeSpan End,
     bool EndsNextDay);
+
+public sealed record RuleWarning(
+    DateOnly Date,
+    ShiftType? Shift,
+    string Message);

@@ -158,4 +158,73 @@ public class ShiftPlanEngineTests
         Assert.Equal(8m, period.SickHours);
         Assert.Equal(21.5m, period.TotalHours);
     }
+
+    [Fact]
+    public void MissingEventTimeCreatesWarning()
+    {
+        var engine = new ShiftPlanEngine(new DienstplanSettings());
+        var date = new DateOnly(2026, 12, 7);
+        var shift1 = new ShiftAssignment { Date = date, Shift = ShiftType.Shift1 };
+        var shift2 = new ShiftAssignment { Date = date, Shift = ShiftType.Shift2 };
+
+        var warnings = engine.GetRuleWarnings(
+            date,
+            shift1,
+            shift2,
+            new[] { new SpecialEvent { Date = date, StartTime = null } });
+
+        Assert.Contains(warnings, warning =>
+            warning.Shift is null &&
+            warning.Message.Contains("Fehlende Uhrzeit"));
+    }
+
+    [Fact]
+    public void EventInOverlapMarksBothShifts()
+    {
+        var engine = new ShiftPlanEngine(new DienstplanSettings());
+        var date = new DateOnly(2026, 12, 7);
+        var shift1 = new ShiftAssignment
+        {
+            Date = date,
+            Shift = ShiftType.Shift1,
+            EmployeeId = "MA001"
+        };
+        var shift2 = new ShiftAssignment
+        {
+            Date = date,
+            Shift = ShiftType.Shift2,
+            EmployeeId = "MA002"
+        };
+
+        var warnings = engine.GetRuleWarnings(
+            date,
+            shift1,
+            shift2,
+            new[] { new SpecialEvent { Date = date, StartTime = new TimeSpan(18, 15, 0) } });
+
+        Assert.DoesNotContain(warnings, warning =>
+            warning.Message.Contains("außerhalb"));
+    }
+
+    [Fact]
+    public void ManualTimeDeviationAboveThresholdCreatesWarning()
+    {
+        var settings = new DienstplanSettings { WarningThresholdMinutes = 30 };
+        var engine = new ShiftPlanEngine(settings);
+        var date = new DateOnly(2027, 1, 7);
+        var shift1 = new ShiftAssignment
+        {
+            Date = date,
+            Shift = ShiftType.Shift1,
+            ManualStart = new TimeSpan(13, 31, 0),
+            StartIsManual = true
+        };
+        var shift2 = new ShiftAssignment { Date = date, Shift = ShiftType.Shift2 };
+
+        var warnings = engine.GetRuleWarnings(date, shift1, shift2, Array.Empty<SpecialEvent>());
+
+        Assert.Contains(warnings, warning =>
+            warning.Shift == ShiftType.Shift1 &&
+            warning.Message.Contains("Zeitabweichung"));
+    }
 }
