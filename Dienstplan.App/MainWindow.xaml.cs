@@ -4,6 +4,7 @@ using System.Data;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 using Dienstplan.Core;
 using Microsoft.Win32;
@@ -37,10 +38,76 @@ public partial class MainWindow : Window
         _isMatrixView = _database.GetMetadata("schedule_view") == "matrix";
 
         Closed += (_, _) => _database.Dispose();
-        WarningsList.ItemsSource = _warningRows;
         LoadEmployees();
         SeedDefaultEmployees();
         LoadMonth();
+    }
+
+    private void OpenWarnings_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            // Create a simple popup to show warnings
+            var warningWindow = new Window
+            {
+                Title = "Warnungen",
+                Width = 500,
+                Height = 400,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this,
+                ResizeMode = ResizeMode.CanResizeWithGrip
+            };
+
+            var listBox = new ListBox
+            {
+                ItemsSource = _warningRows,
+                BorderThickness = new Thickness(0),
+                Background = (Brush)FindResource("SurfaceBrush"),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+
+            // Create a simple text-based template for warnings
+            var dataTemplate = new DataTemplate(typeof(object));
+            var factory = new FrameworkElementFactory(typeof(Border));
+            factory.SetValue(Border.StyleProperty, FindResource("Card"));
+            factory.SetValue(MarginProperty, new Thickness(0, 4, 0, 4));
+            factory.SetValue(PaddingProperty, new Thickness(12));
+
+            var stackPanelFactory = new FrameworkElementFactory(typeof(StackPanel));
+
+            var dateTextBlock = new FrameworkElementFactory(typeof(TextBlock));
+            dateTextBlock.SetBinding(TextBlock.TextProperty, new Binding("DateText"));
+            dateTextBlock.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+
+            var messageTextBlock = new FrameworkElementFactory(typeof(TextBlock));
+            messageTextBlock.SetBinding(TextBlock.TextProperty, new Binding("Message"));
+            messageTextBlock.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+            messageTextBlock.SetValue(MarginProperty, new Thickness(0, 5, 0, 0));
+
+            stackPanelFactory.AppendChild(dateTextBlock);
+            stackPanelFactory.AppendChild(messageTextBlock);
+
+            factory.AppendChild(stackPanelFactory);
+            dataTemplate.VisualTree = factory;
+
+            listBox.ItemTemplate = dataTemplate;
+
+            var scrollViewer = new ScrollViewer
+            {
+                Content = listBox,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            };
+
+            warningWindow.Content = scrollViewer;
+            warningWindow.Show();
+        }
+        catch (Exception ex)
+        {
+            // Log or handle the exception appropriately in a real application
+            MessageBox.Show($"Fehler beim Anzeigen der Warnungen: {ex.Message}", "Warnungsfehler", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private void LoadEmployees()
@@ -475,18 +542,6 @@ public partial class MainWindow : Window
         LoadMonth();
     }
 
-    private void WarningsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (WarningsList.SelectedItem is not WarningRow warning)
-            return;
-
-        if (_isMatrixView)
-            ToggleView_Click(this, new RoutedEventArgs());
-
-        var targetRow = _scheduleRows.FirstOrDefault(row => row.Date == warning.Date);
-        if (targetRow is not null)
-            ScheduleGrid.ScrollIntoView(targetRow);
-    }
 
     private void OpenEmployees_Click(object sender, RoutedEventArgs e)
     {

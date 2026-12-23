@@ -25,14 +25,18 @@
                 </StackPanel>
 
                 <StackPanel Margin="10,12">
-                    <Button x:Name="PlanNavigationButton" Content="Plan" Height="44"
+                    <Button x:Name="PlanNavigationButton" Content="Plan" Height="40"
                             Background="#303947" Foreground="White" BorderThickness="0"
                             HorizontalContentAlignment="Left" Padding="14,0" Margin="0,0,0,6"/>
-                    <Button x:Name="EmployeesNavigationButton" Content="Mitarbeitende" Height="44"
+                    <Button x:Name="WarningsNavigationButton" Content="Warnungen" Height="40"
+                            Background="Transparent" Foreground="#E4E8EE" BorderThickness="0"
+                            HorizontalContentAlignment="Left" Padding="14,0" Margin="0,0,0,6"
+                            Click="OpenWarnings_Click"/>
+                    <Button x:Name="EmployeesNavigationButton" Content="Mitarbeitende" Height="40"
                             Background="Transparent" Foreground="#E4E8EE" BorderThickness="0"
                             HorizontalContentAlignment="Left" Padding="14,0" Margin="0,0,0,6"
                             Click="OpenEmployees_Click"/>
-                    <Button x:Name="SettingsNavigationButton" Content="Einstellungen" Height="44"
+                    <Button x:Name="SettingsNavigationButton" Content="Einstellungen" Height="40"
                             Background="Transparent" Foreground="#E4E8EE" BorderThickness="0"
                             HorizontalContentAlignment="Left" Padding="14,0" Margin="0,0,0,6"
                             Click="OpenSettings_Click"/>
@@ -85,7 +89,7 @@
                           CanUserDeleteRows="False"
                           SelectionMode="Single"
                           SelectionUnit="FullRow"
-                          RowHeight="42"
+                          RowHeight="30"
                           GridLinesVisibility="Horizontal"
                           HorizontalGridLinesBrush="{StaticResource BorderBrush}"
                           BorderThickness="0"
@@ -98,28 +102,15 @@
                        Foreground="{StaticResource MutedBrush}" FontSize="12"/>
         </Grid>
 
-        <Border Grid.Column="2" Background="{StaticResource SurfaceBrush}"
-                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,0,0,0">
-            <DockPanel Margin="16">
-                <TextBlock DockPanel.Dock="Top" Text="Warnungen" FontSize="16" FontWeight="SemiBold"
-                           Foreground="{StaticResource InkBrush}" Margin="0,0,0,12"/>
-                <ListBox x:Name="WarningsList" BorderThickness="0" Background="Transparent"
-                         SelectionChanged="WarningsList_SelectionChanged">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Border Style="{StaticResource Card}" Margin="0,4" Padding="12"
-                                    BorderBrush="#F2C9CE">
-                                <StackPanel>
-                                    <TextBlock Text="{Binding DateText}" FontWeight="SemiBold"
-                                               Foreground="{StaticResource AccentDarkBrush}"/>
-                                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap"
-                                               Foreground="{StaticResource InkBrush}" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-            </DockPanel>
-        </Border>
+        <Grid Grid.Column="2">
+            <Border Grid.Column="0" Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,0,0,0">
+                <DockPanel Margin="16">
+                    <StackPanel DockPanel.Dock="Top">
+                        <!-- Warnings will be displayed in a popup triggered by the navigation button -->
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

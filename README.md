@@ -34,3 +34,10 @@ Lokale Datenbanken und Build-Artefakte werden nicht versioniert.
 
 Die priorisierten weiteren Arbeiten sind in
 [NÄCHSTE_SCHRITTE.md](./NÄCHSTE_SCHRITTE.md) dokumentiert.
+
+## Implementierte Funktionen
+
+### Warnungen (Popup Window)
+Schichtbezogene Warnungen und Alerte werden nun in einem Popup-Fenster angezeigt, aufgerufen über den "Warnungen"-Button in der Navigationsleiste. 
+
+Die Warnungen sind nicht mehr dauerhaft sichtbar, sondern können bei Bedarf durch Klicken auf die Navigations-Schaltfläche aufgerufen werden. Dies ersetzt die vorherige kollabierbare Warnungs-Spalte.
