@@ -29,6 +29,7 @@
         <SolidColorBrush x:Key="SickBrush" Color="#FFF0D4"/>
         <SolidColorBrush x:Key="SickInkBrush" Color="#8A5A00"/>
         <SolidColorBrush x:Key="WeekendBrush" Color="#F5F6F9"/>
+        <SolidColorBrush x:Key="HolidayBrush" Color="#FFF6DC"/>
         <SolidColorBrush x:Key="TodayBrush" Color="#FFF5F6"/>
         <SolidColorBrush x:Key="HoverBrush" Color="#F1F4F9"/>
 

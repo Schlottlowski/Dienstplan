@@ -99,6 +99,9 @@ Bestätigung übernommen, manuelle Einträge bleiben erhalten. Bei fehlender
 Verbindung/Fehler erscheint nur eine Meldung (beim Autostart keine); die manuelle
 Erfassung funktioniert weiter. Lizenz der Daten: siehe Hinweise der OpenHolidays API.
 
+In Schicht- und Matrixansicht sind Ferientage dezent gelb hinterlegt; der Tooltip der
+Datumszelle nennt den Feriennamen (und ggf. Schulkinowoche). Logik: `HolidayCalendar`.
+
 ## Excel-Export
 
 „Excel-Export“ fragt zuerst den Zeitraum ab: Standard (aktueller + Folgemonat),

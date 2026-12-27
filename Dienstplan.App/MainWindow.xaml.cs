@@ -227,6 +227,10 @@ public partial class MainWindow : Window
         foreach (var group in _database.LoadSpecialEvents(from, to.AddDays(1)).GroupBy(item => item.Date))
             _eventsByDate[group.Key] = group.ToArray();
 
+        _holidayCalendar = new HolidayCalendar(
+            _database.LoadHolidays(from, to),
+            _database.LoadSchoolCinemaPeriods(from, to));
+
         _latestChanges = CellChangeInfo.LatestByDate(_database.LoadChangeLog(5000));
         if (_isMatrixView)
             BuildMatrixView();
@@ -236,6 +240,8 @@ public partial class MainWindow : Window
         RefreshWarnings();
         StatusText.Text = $"Stand: {_month:MMMM yyyy}  |  {_employees.Count} aktive Mitarbeitende";
     }
+
+    private HolidayCalendar _holidayCalendar = new([]);
 
     private IReadOnlyDictionary<DateOnly, ChangeLogEntry> _latestChanges = new Dictionary<DateOnly, ChangeLogEntry>();
 
@@ -247,7 +253,7 @@ public partial class MainWindow : Window
         _scheduleRows.Clear();
         ScheduleGrid.ItemsSource = _scheduleRows;
         ScheduleGrid.Columns.Clear();
-        ScheduleGrid.RowStyle = CreateRowStyle("IsWeekend", "IsToday");
+        ScheduleGrid.RowStyle = CreateRowStyle("IsWeekend", "IsHoliday", "IsToday");
 
         ScheduleGrid.Columns.Add(CreateDateColumn("DateCellShift"));
 
@@ -313,9 +319,10 @@ public partial class MainWindow : Window
                 Weekday = date.ToString("ddd"),
                 DayText = date.ToString("dd.MM."),
                 IsWeekend = IsWeekend(date),
+                IsHoliday = _holidayCalendar.IsHoliday(date),
                 IsToday = date == DateOnly.FromDateTime(DateTime.Today),
                 HasEvents = _eventsByDate.ContainsKey(date),
-                DateTip = BuildEventTip(date),
+                DateTip = BuildDateTip(date),
                 Shift1Employee = shift1Employee,
                 Shift1Kind = shift1Kind,
                 Shift1Time = FormatResolvedShift(resolved1),
@@ -336,6 +343,7 @@ public partial class MainWindow : Window
         table.Columns.Add("__Weekday", typeof(string));
         table.Columns.Add("__Day", typeof(string));
         table.Columns.Add("__Weekend", typeof(bool));
+        table.Columns.Add("__Holiday", typeof(bool));
         table.Columns.Add("__Today", typeof(bool));
         table.Columns.Add("__Events", typeof(bool));
         table.Columns.Add("__Warn", typeof(bool));
@@ -353,10 +361,11 @@ public partial class MainWindow : Window
             row["__Weekday"] = date.ToString("ddd");
             row["__Day"] = date.ToString("dd.MM.");
             row["__Weekend"] = IsWeekend(date);
+            row["__Holiday"] = _holidayCalendar.IsHoliday(date);
             row["__Today"] = date == DateOnly.FromDateTime(DateTime.Today);
             row["__Events"] = _eventsByDate.ContainsKey(date);
             row["__Warn"] = false;
-            row["__Tip"] = (object?)BuildEventTip(date) ?? DBNull.Value;
+            row["__Tip"] = (object?)BuildDateTip(date) ?? DBNull.Value;
             row["__Log"] = _latestChanges.ContainsKey(date) ? CellChangeInfo.Symbol : "";
             row["__LogTip"] = (object?)BuildChangeTip(date) ?? DBNull.Value;
             foreach (var employee in _employees)
@@ -375,7 +384,7 @@ public partial class MainWindow : Window
         }
 
         ScheduleGrid.Columns.Clear();
-        ScheduleGrid.RowStyle = CreateRowStyle("[__Weekend]", "[__Today]");
+        ScheduleGrid.RowStyle = CreateRowStyle("[__Weekend]", "[__Holiday]", "[__Today]");
         ScheduleGrid.Columns.Add(CreateDateColumn("DateCellMatrix"));
         foreach (var employee in _employees)
         {
@@ -421,10 +430,11 @@ public partial class MainWindow : Window
         };
     }
 
-    private Style CreateRowStyle(string weekendPath, string todayPath)
+    private Style CreateRowStyle(string weekendPath, string holidayPath, string todayPath)
     {
         var style = new Style(typeof(DataGridRow), (Style)FindResource(typeof(DataGridRow)));
         style.Triggers.Add(BoolTrigger(weekendPath, "WeekendBrush"));
+        style.Triggers.Add(BoolTrigger(holidayPath, "HolidayBrush"));
         style.Triggers.Add(BoolTrigger(todayPath, "TodayBrush"));
         var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
         hover.Setters.Add(new Setter(Control.BackgroundProperty, FindResource("HoverBrush")));
@@ -588,6 +598,13 @@ public partial class MainWindow : Window
             : _employeeAssignments.TryGetValue((date, employeeId), out var assignment)
                 ? assignment.Kind
                 : AssignmentKind.Work;
+    }
+
+    private string? BuildDateTip(DateOnly date)
+    {
+        var parts = new[] { _holidayCalendar.Describe(date), BuildEventTip(date) }
+            .Where(part => !string.IsNullOrEmpty(part));
+        return parts.Any() ? string.Join("\n", parts) : null;
     }
 
     private string? BuildEventTip(DateOnly date)
@@ -1360,6 +1377,7 @@ public sealed class ScheduleRow : INotifyPropertyChanged
     public string DayText { get; set; } = "";
     public bool IsWeekend { get; set; }
     public bool IsToday { get; set; }
+    public bool IsHoliday { get; set; }
     public bool HasEvents { get; set; }
     public string? DateTip { get; set; }
     public string Hints { get; set; } = "";
