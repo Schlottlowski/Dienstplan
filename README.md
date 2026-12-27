@@ -65,6 +65,20 @@ Mitarbeitenden (inkl. Urlaub/Krank je 8 h), „Tag gearbeitet“ getrennt von de
 Gutschriften, Gesamtsummen, Hinweise je Tag (Sonderveranstaltungen, Übergabe,
 Vorbereitung, manuelle Schichtzeiten) und eine Liste der Sonderveranstaltungen.
 
+## Outlook-Entwurf
+
+Nach dem Excel-Export fragt die App, ob ein Outlook-Entwurf erstellt werden soll
+(klassisches Outlook per COM, wird nur angezeigt, nie gesendet). Die Excel-Datei ist
+angehängt; „An“ = aktive Mitarbeitende mit gültiger E-Mail-Adresse, „Cc“ = unter
+Einstellungen → „Outlook Cc“ hinterlegte Adressen (HR und weitere, mit `;` getrennt).
+Betreff: `Dienstplan TT.MM.JJJJ` (heutiges Datum); Text: Begrüßung und Liste der
+Sonderveranstaltungen im Exportzeitraum.
+
+Annahmen: HR hat keine eigene Konfiguration, sondern steht in der Cc-Liste.
+Mitarbeitende ohne gültige Adresse werden gemeldet und übersprungen; Duplikate
+werden entfernt. Ist Outlook nicht installiert, erscheint eine Fehlermeldung
+(Export bleibt erhalten). Test auf dem Ziel-PC steht noch aus.
+
 PDF-Export (Prüfung, nicht umgesetzt): Er ist optional. Machbar wäre ein Druck
 aus Excel/Outlook-Umfeld (Office „Als PDF speichern“) oder eine eigene
 PDF-Bibliothek (Lizenz prüfen, z. B. QuestPDF). Empfehlung: erst nach Abschluss

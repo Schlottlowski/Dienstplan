@@ -260,6 +260,7 @@ public sealed class SettingsWindow : Window
     private readonly TextBox _fridayEnd = new();
     private readonly TextBox _schoolStart = new();
     private readonly TextBox _warningThreshold = new();
+    private readonly TextBox _outlookCc = new();
 
     public SettingsWindow(AppDatabase database)
     {
@@ -287,7 +288,8 @@ public sealed class SettingsWindow : Window
             ("Ende Schicht 2", _shift2End),
             ("Ende Schicht 2 Fr/Sa", _fridayEnd),
             ("Schicht 1 Beginn Schulkinowoche", _schoolStart),
-            ("Warngrenze (Minuten)", _warningThreshold)
+            ("Warngrenze (Minuten)", _warningThreshold),
+            ("Outlook Cc (HR u. a., mit ; getrennt)", _outlookCc)
         };
         for (var index = 0; index < rows.Length; index++)
         {
@@ -336,6 +338,7 @@ public sealed class SettingsWindow : Window
         _fridayEnd.Text = settings.FridaySaturdayShift2End.ToString(@"hh\:mm");
         _schoolStart.Text = settings.SchoolCinemaShift1Start.ToString(@"hh\:mm");
         _warningThreshold.Text = settings.WarningThresholdMinutes.ToString();
+        _outlookCc.Text = settings.OutlookCcRecipients;
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)
@@ -349,6 +352,7 @@ public sealed class SettingsWindow : Window
         if (TryTime(_schoolStart, out var schoolStart)) settings.SchoolCinemaShift1Start = schoolStart;
         if (int.TryParse(_warningThreshold.Text, out var threshold))
             settings.WarningThresholdMinutes = Math.Max(0, threshold);
+        settings.OutlookCcRecipients = string.Join("; ", OutlookDraftBuilder.SplitAddresses(_outlookCc.Text));
         _database.SaveSettings(settings);
         DialogResult = true;
     }

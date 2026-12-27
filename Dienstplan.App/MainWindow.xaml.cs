@@ -957,10 +957,43 @@ public partial class MainWindow : Window
                 "Excel-Export",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
+            CreateOutlookDraft(result);
         }
         catch (Exception ex)
         {
             MessageBox.Show(ex.Message, "Excel-Export", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void CreateOutlookDraft(ExcelExportResult result)
+    {
+        if (MessageBox.Show(
+                "Outlook-Entwurf mit dem Export als Anhang erstellen? Die E-Mail wird nicht gesendet.",
+                "Outlook-Entwurf",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            var draft = OutlookDraftBuilder.Build(
+                _database.LoadEmployees(),
+                _database.LoadSpecialEvents(result.From, result.To),
+                _database.LoadSettings().OutlookCcRecipients,
+                result.From,
+                result.To,
+                DateOnly.FromDateTime(DateTime.Today));
+            if (draft.EmployeesWithoutEmail.Count > 0)
+                MessageBox.Show(
+                    "Ohne gültige E-Mail-Adresse (nicht in „An“):\n" + string.Join("\n", draft.EmployeesWithoutEmail),
+                    "Outlook-Entwurf",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            OutlookDraftService.CreateDraft(draft, result.OutputPath);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Outlook-Entwurf", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 }

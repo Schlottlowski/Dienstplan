@@ -32,6 +32,7 @@ public sealed class DienstplanSettings
     public decimal VacationHours { get; set; } = 8m;
     public decimal SickHours { get; set; } = 8m;
     public int WarningThresholdMinutes { get; set; } = 30;
+    public string OutlookCcRecipients { get; set; } = "";
 }
 
 public sealed record SchoolCinemaPeriod(DateOnly From, DateOnly To);
