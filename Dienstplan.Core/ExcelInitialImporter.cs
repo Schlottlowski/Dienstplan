@@ -37,6 +37,10 @@ public sealed class ExcelInitialImporter
         var schoolCinemaCount = ImportSchoolCinema(settingsSheet);
         ImportSettings(settingsSheet);
 
+        LogImport("Mitarbeiter", employeeCount);
+        LogImport("Ferien", holidayCount);
+        LogImport("Schulkinowochen", schoolCinemaCount);
+
         _database.MarkInitialExcelImportCompleted(Path.GetFullPath(workbookPath));
         return new ExcelImportResult(employeeCount, holidayCount, schoolCinemaCount);
     }
@@ -147,9 +151,21 @@ public sealed class ExcelInitialImporter
         return count;
     }
 
+    private void LogImport(string target, int count)
+        => _database.SaveChangeLog($"Excel-Erstübernahme {target}", "", $"{count} Einträge", "automatisch", "Excel-Import");
+
+    private void LogSetting(string name, TimeSpan oldValue, TimeSpan newValue)
+    {
+        if (oldValue != newValue)
+            _database.SaveChangeLog($"Einstellung {name}", oldValue.ToString(@"hh\:mm"),
+                newValue.ToString(@"hh\:mm"), "automatisch", "Excel-Import");
+    }
+
     private void ImportSettings(IXLWorksheet settingsSheet)
     {
         var settings = _database.LoadSettings();
+        var oldShift1 = settings.Shift1Start;
+        var oldShift2 = settings.Shift2Start;
 
         if (TryReadTime(settingsSheet, "Schicht1", "G4", out var shift1Start))
             settings.Shift1Start = shift1Start;
@@ -157,6 +173,8 @@ public sealed class ExcelInitialImporter
             settings.Shift2Start = shift2Start;
 
         _database.SaveSettings(settings);
+        LogSetting("Schicht 1 Beginn", oldShift1, settings.Shift1Start);
+        LogSetting("Schicht 2 Beginn", oldShift2, settings.Shift2Start);
     }
 
     private static bool TryReadTime(

@@ -32,6 +32,7 @@ public sealed class SpecialEventImporter
 
         var conflicts = new List<SpecialEvent>();
         var fieldConflicts = new List<SpecialEventFieldConflict>();
+        var changedEvents = new List<SpecialEvent>();
         var incomingKeys = new HashSet<(string SourceKey, int PresentationIndex)>();
         foreach (var incoming in events)
         {
@@ -47,6 +48,8 @@ public sealed class SpecialEventImporter
             if (existing == null)
             {
                 _database.SaveSpecialEvent(incoming);
+                LogImport(incoming, "", "neu importiert, Uhrzeit " + FormatTime(incoming.StartTime), "Veranstaltung");
+                changedEvents.Add(incoming);
                 continue;
             }
 
@@ -76,6 +79,7 @@ public sealed class SpecialEventImporter
                         newValue));
             }
 
+            var before = Snapshot(existing);
             if (!existing.StartTimeIsManual)
             {
                 existing.StartTime = incoming.StartTime;
@@ -91,22 +95,46 @@ public sealed class SpecialEventImporter
             if (!manualFields.Contains("Remarks")) existing.Remarks = incoming.Remarks;
             existing.ImportedSnapshotJson = incoming.ImportedSnapshotJson;
             _database.SaveSpecialEvent(existing);
+
+            var after = Snapshot(existing);
+            foreach (var (field, oldValue) in before.Where(pair => after[pair.Key] != pair.Value))
+                LogImport(existing, oldValue, after[field], field);
+            if (before["Date"] != after["Date"] || before["StartTime"] != after["StartTime"])
+                changedEvents.Add(existing);
         }
 
         foreach (var existing in _database.LoadSpecialEvents())
         {
             if (existing.SourceKey.StartsWith("manual-", StringComparison.OrdinalIgnoreCase))
                 continue;
-            if (!incomingKeys.Contains((existing.SourceKey, existing.PresentationIndex)))
-                _database.DeleteSpecialEvent(existing.SourceKey, existing.PresentationIndex);
+            if (incomingKeys.Contains((existing.SourceKey, existing.PresentationIndex)))
+                continue;
+            _database.DeleteSpecialEvent(existing.SourceKey, existing.PresentationIndex);
+            LogImport(existing, "vorhanden", "entfernt (nicht mehr in Quelle)", "Veranstaltung");
         }
 
         SetSourcePath(workbookPath);
         return new SpecialEventImportResult(events.Count, conflicts.Count, conflicts, fieldConflicts)
         {
-            UnclearRows = unclearRows
+            UnclearRows = unclearRows,
+            ChangedEvents = changedEvents
         };
     }
+
+    private static string FormatTime(TimeSpan? time) => time?.ToString(@"hh\:mm") ?? "fehlt";
+
+    private static Dictionary<string, string> Snapshot(SpecialEvent item)
+    {
+        var values = new Dictionary<string, string> { ["Date"] = item.Date.ToString("dd.MM.yyyy") };
+        foreach (var field in FieldNames)
+            values[field] = GetFieldValue(item, field);
+        return values;
+    }
+
+    private void LogImport(SpecialEvent item, string previous, string current, string field)
+        => _database.SaveChangeLog(
+            $"{item.Date:dd.MM.yyyy} {item.Kind} {item.Cinema} · {field}".TrimEnd(),
+            previous, current, "automatisch", "Excel-Import");
 
     private const string DateOverridesKey = "special_event_date_overrides";
 
@@ -153,6 +181,9 @@ public sealed class SpecialEventImporter
             var manualFields = ParseManualFields(eventItem);
             foreach (var conflict in group)
             {
+                _database.SaveChangeLog(
+                    $"{eventItem.Date:dd.MM.yyyy} {eventItem.Kind} {eventItem.Cinema} · {conflict.FieldName}",
+                    conflict.ManualValue, conflict.NewSourceValue, "manuell", "Excel-Import");
                 SetFieldValue(eventItem, conflict.FieldName, conflict.NewSourceValue);
                 manualFields.Remove(conflict.FieldName);
                 if (conflict.FieldName == "StartTime")
@@ -213,7 +244,10 @@ public sealed class SpecialEventImporter
         }
     }
 
-    private static HashSet<string> ParseManualFields(SpecialEvent eventItem)
+    private static readonly string[] FieldNames =
+        { "StartTime", "Kind", "Cinema", "Film35", "Price", "Visitors", "Contact", "Remarks" };
+
+    internal static HashSet<string> ParseManualFields(SpecialEvent eventItem)
     {
         try
         {

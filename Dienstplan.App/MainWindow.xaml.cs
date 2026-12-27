@@ -563,47 +563,11 @@ public partial class MainWindow : Window
     }
 
     private string BuildHintText(DateOnly date)
-    {
-        var hints = new List<string>();
-        var shift1 = GetShift(date, ShiftType.Shift1);
-        var shift2 = GetShift(date, ShiftType.Shift2);
-        var byShift = new Dictionary<ShiftType, List<string>>
-        {
-            [ShiftType.Shift1] = new(),
-            [ShiftType.Shift2] = new()
-        };
-        foreach (var source in new[] { date, date.AddDays(1) })
-        {
-            if (!_eventsByDate.TryGetValue(source, out var events))
-                continue;
-            foreach (var eventItem in events)
-            {
-                if (source == date && eventItem.StartTime is null)
-                {
-                    hints.Add($"Warnung: Uhrzeit fehlt ({eventItem.Kind})");
-                    continue;
-                }
-                var eventShift1 = GetShift(source, ShiftType.Shift1);
-                var eventShift2 = GetShift(source, ShiftType.Shift2);
-                if (source == date &&
-                    EventShiftHints.IsOutsideRegularShifts(_engine, eventItem, eventShift1, eventShift2))
-                    hints.Add($"Warnung: {eventItem.StartTime:h\\:mm} außerhalb der Schichten ({eventItem.Kind})");
-                foreach (var hint in EventShiftHints.Build(_engine, eventItem, eventShift1, eventShift2)
-                             .Where(h => h.Date == date))
-                    byShift[hint.Shift].Add(hint.Text);
-            }
-        }
-        foreach (var (shift, texts) in byShift)
-        {
-            if (texts.Count > 0)
-                hints.Add($"S{(shift == ShiftType.Shift1 ? 1 : 2)}: {string.Join("; ", texts.Distinct())}");
-        }
-        if (shift1 is { StartIsManual: true } or { EndIsManual: true })
-            hints.Add("Schicht 1 manuell");
-        if (shift2 is { StartIsManual: true } or { EndIsManual: true })
-            hints.Add("Schicht 2 manuell");
-        return string.Join("  |  ", hints);
-    }
+        => ShiftCellHints.Format(ShiftCellHints.Build(
+            _engine,
+            date,
+            source => _eventsByDate.TryGetValue(source, out var events) ? events : Array.Empty<SpecialEvent>(),
+            GetShift));
 
     private static string FormatResolvedShift(ResolvedShift shift)
     {
@@ -1184,6 +1148,7 @@ public partial class MainWindow : Window
             var result = importer.Import(tempCopy);
             importer.SetSourcePath(sourcePath);
             var fieldConflicts = result.FieldConflicts;
+            var changedEvents = result.ChangedEvents.ToList();
 
             if (result.UnclearRows.Count > 0)
             {
@@ -1192,6 +1157,7 @@ public partial class MainWindow : Window
                 {
                     importer.SaveDateOverrides(unclearWindow.Overrides);
                     result = importer.Import(tempCopy);
+                    changedEvents.AddRange(result.ChangedEvents);
                 }
             }
 
@@ -1217,9 +1183,16 @@ public partial class MainWindow : Window
                 var timeWindow = new MissingTimeWindow(missingTimes) { Owner = this };
                 if (timeWindow.ShowDialog() == true)
                     foreach (var item in timeWindow.Completed)
+                    {
                         _database.SaveSpecialEvent(item);
+                        _database.SaveChangeLog(
+                            $"{item.Date:dd.MM.yyyy} {item.Kind} {item.Cinema} · Uhrzeit",
+                            "fehlt", item.StartTime?.ToString(@"hh\:mm") ?? "", "manuell", "Nutzer");
+                        changedEvents.Add(item);
+                    }
             }
 
+            EventAssignmentLog.Write(_database, changedEvents);
             LoadMonth();
             if (interactive)
                 MessageBox.Show(
@@ -1248,6 +1221,10 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() == true && dialog.Result is not null)
         {
             _database.SaveSpecialEvent(dialog.Result);
+            _database.SaveChangeLog(
+                $"{dialog.Result.Date:dd.MM.yyyy} {dialog.Result.Kind} {dialog.Result.Cinema}",
+                "", "Veranstaltung manuell angelegt", "manuell", "Nutzer");
+            EventAssignmentLog.Write(_database, new[] { dialog.Result });
             LoadMonth();
         }
     }

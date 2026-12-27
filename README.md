@@ -97,6 +97,15 @@ Mitarbeitenden (inkl. Urlaub/Krank je 8 h), „Tag gearbeitet“ getrennt von de
 Gutschriften, Gesamtsummen, Hinweise je Tag (Sonderveranstaltungen, Übergabe,
 Vorbereitung, manuelle Schichtzeiten) und eine Liste der Sonderveranstaltungen.
 
+## Hinweise in der Tageszeile und Änderungsprotokoll
+
+Die Hinweisspalte zeigt getrennte Zustände mit Symbol je Schicht: ● Ereignis,
+⇄ Übergabe, ◷ Vorbereitung (auch bei unbesetzter Schicht), ✎ manuelle Zeit,
+⚠ Warnung und ⓘ Import-/Korrekturhinweis (importiertes Event mit manuell
+korrigierten Feldern). Im Änderungsprotokoll landen zusätzlich Excel-Erstübernahme,
+Event-Import (neu/geändert/entfernt, Konfliktauflösung) und die automatische
+Zuordnung von Events zu Schichten.
+
 ## Outlook-Entwurf
 
 Nach dem Excel-Export fragt die App, ob ein Outlook-Entwurf erstellt werden soll

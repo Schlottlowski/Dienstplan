@@ -74,6 +74,9 @@ public sealed record SpecialEventImportResult(
     }
 
     public IReadOnlyList<UnclearEventRow> UnclearRows { get; init; } = Array.Empty<UnclearEventRow>();
+
+    /// <summary>Neue Events sowie Events mit geändertem Datum oder geänderter Uhrzeit.</summary>
+    public IReadOnlyList<SpecialEvent> ChangedEvents { get; init; } = Array.Empty<SpecialEvent>();
 }
 
 public sealed record UnclearEventRow(
