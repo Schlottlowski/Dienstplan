@@ -898,6 +898,28 @@ public sealed class AppDatabase : IDisposable
         command.ExecuteNonQuery();
     }
 
+    public void DeleteHoliday(string name, DateOnly from, DateOnly to)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            DELETE FROM holidays
+            WHERE name = $name AND date_from = $from AND date_to = $to AND manual = 1;
+            """;
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        command.ExecuteNonQuery();
+    }
+
+    public void DeleteSchoolCinemaPeriod(DateOnly from, DateOnly to)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "DELETE FROM school_cinema_periods WHERE date_from = $from AND date_to = $to;";
+        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        command.ExecuteNonQuery();
+    }
+
     public IReadOnlyList<Holiday> LoadHolidays(DateOnly? from = null, DateOnly? to = null)
     {
         var holidays = new List<Holiday>();

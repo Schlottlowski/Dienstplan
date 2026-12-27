@@ -120,10 +120,10 @@ public partial class MainWindow : Window
     private void WarningList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (WarningList.SelectedItem is WarningRow warning)
-            SelectDate(warning.Date);
+            SelectDate(warning.Date, warning.Shift);
     }
 
-    private void SelectDate(DateOnly date)
+    private void SelectDate(DateOnly date, ShiftType? shift = null)
     {
         object? target = _isMatrixView
             ? (ScheduleGrid.ItemsSource as DataView)?.Cast<DataRowView>()
@@ -133,6 +133,23 @@ public partial class MainWindow : Window
             return;
         ScheduleGrid.SelectedItem = target;
         ScheduleGrid.ScrollIntoView(target);
+
+        // Schichtansicht: Zelle der betroffenen Schicht anspringen (Spalte 1 = Schicht 1, Spalte 4 = Schicht 2).
+        if (shift is not null && !_isMatrixView && target is ScheduleRow)
+        {
+            var column = ScheduleGrid.Columns[shift == ShiftType.Shift1 ? 1 : 4];
+            ScheduleGrid.CurrentCell = new DataGridCellInfo(target, column);
+        }
+    }
+
+    private DateOnly? GetSelectedDate()
+    {
+        return ScheduleGrid.SelectedItem switch
+        {
+            ScheduleRow row => row.Date,
+            DataRowView view when DateOnly.TryParseExact(view["__Date"]?.ToString(), "yyyy-MM-dd", out var date) => date,
+            _ => null
+        };
     }
 
     private void MarkDirty()
@@ -607,6 +624,21 @@ public partial class MainWindow : Window
                     warning.Message,
                     $"{date:dd.MM.}: {warning.Message}"));
             }
+
+            foreach (var warning in StaffingWarnings.Find(
+                         date,
+                         DateOnly.FromDateTime(DateTime.Today),
+                         shift1.EmployeeId,
+                         GetKind(date, shift1.EmployeeId ?? ""),
+                         shift2.EmployeeId,
+                         GetKind(date, shift2.EmployeeId ?? "")))
+            {
+                _warningRows.Add(new WarningRow(
+                    date,
+                    warning.Shift,
+                    warning.Message,
+                    $"{date:dd.MM.}: {warning.Message}"));
+            }
         }
 
         var warnedDates = _warningRows.Select(item => item.Date).ToHashSet();
@@ -716,6 +748,7 @@ public partial class MainWindow : Window
         ScheduleGrid.CommitEdit(DataGridEditingUnit.Cell, true);
         var from = _month;
         var to = new DateOnly(_month.Year, _month.Month, DateTime.DaysInMonth(_month.Year, _month.Month));
+        LogAssignmentChanges(_database.LoadEmployeeDayAssignments(from, to), _employeeAssignments.Values, from, to);
         _database.ReplaceEmployeeDayAssignments(
             from,
             to,
@@ -766,13 +799,246 @@ public partial class MainWindow : Window
 
     private void OpenSettings_Click(object sender, RoutedEventArgs e)
     {
+        var oldSettings = _database.LoadSettings();
+        var periods = _database.LoadSchoolCinemaPeriods();
         var dialog = new SettingsWindow(_database)
         {
             Owner = this
         };
-        if (dialog.ShowDialog() == true)
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var newSettings = _database.LoadSettings();
+        // Betrachtet wird ab dem laufenden Monat; Vergangenheit bleibt unberührt.
+        var from = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1);
+        var last = _database.LoadShifts(from, null).Select(item => item.Date).DefaultIfEmpty(from).Max();
+        var to = new DateOnly(Math.Max(last.Year, from.Year), 12, 31);
+        if (!ReconcileShiftTimes(
+                "Die Einstellungen haben Schichtzeiten verändert.",
+                new ShiftPlanEngine(oldSettings, periods),
+                new ShiftPlanEngine(newSettings, periods),
+                from,
+                to))
+        {
+            _database.SaveSettings(oldSettings);
             LoadMonth();
+            return;
+        }
+
+        LogSettingChange("Schicht 1 Beginn", oldSettings.Shift1Start, newSettings.Shift1Start);
+        LogSettingChange("Schicht 1 Ende", oldSettings.Shift1End, newSettings.Shift1End);
+        LogSettingChange("Schicht 2 Beginn", oldSettings.Shift2Start, newSettings.Shift2Start);
+        LogSettingChange("Schicht 2 Ende", oldSettings.Shift2End, newSettings.Shift2End);
+        LogSettingChange("Schicht 2 Ende Fr/Sa", oldSettings.FridaySaturdayShift2End, newSettings.FridaySaturdayShift2End);
+        LogSettingChange("Schicht 1 Beginn Schulkinowoche", oldSettings.SchoolCinemaShift1Start, newSettings.SchoolCinemaShift1Start);
+        LoadMonth();
     }
+
+    private void LogSettingChange(string name, TimeSpan oldValue, TimeSpan newValue)
+    {
+        if (oldValue != newValue)
+            _database.SaveChangeLog($"Einstellung {name}", oldValue.ToString(@"hh\:mm"),
+                newValue.ToString(@"hh\:mm"), "manuell", "Nutzer");
+    }
+
+    // Zeigt betroffene Zeiten und wendet die Entscheidung an; false = Abbrechen (Aufrufer stellt alte Werte wieder her).
+    private bool ReconcileShiftTimes(
+        string reason,
+        ShiftPlanEngine oldEngine,
+        ShiftPlanEngine newEngine,
+        DateOnly from,
+        DateOnly to)
+    {
+        var changes = ShiftTimeReconciliation.FindChanges(oldEngine, GetShift, newEngine, GetShift, from, to);
+        if (changes.Count == 0)
+            return true;
+
+        var dialog = new TimeReconcileWindow(reason, changes) { Owner = this };
+        dialog.ShowDialog();
+        switch (dialog.Decision)
+        {
+            case TimeReconcileDecision.ApplyAutomatically:
+                foreach (var change in changes)
+                    _database.SaveChangeLog(
+                        $"{change.Date:dd.MM.yyyy} {(change.Shift == ShiftType.Shift1 ? "Schicht 1" : "Schicht 2")} {(change.Boundary == ShiftBoundary.Start ? "Beginn" : "Ende")}",
+                        change.OldTime.ToString(@"hh\:mm"), change.NewTime.ToString(@"hh\:mm"),
+                        "automatisch", "Regel/Einstellung");
+                return true;
+            case TimeReconcileDecision.KeepManual:
+                var fixedShifts = ShiftTimeReconciliation.KeepOldTimes(changes, GetOrCreateShift);
+                foreach (var shift in fixedShifts)
+                    _database.SaveShift(shift);
+                foreach (var change in changes)
+                    _database.SaveChangeLog(
+                        $"{change.Date:dd.MM.yyyy} {(change.Shift == ShiftType.Shift1 ? "Schicht 1" : "Schicht 2")} {(change.Boundary == ShiftBoundary.Start ? "Beginn" : "Ende")}",
+                        change.NewTime.ToString(@"hh\:mm"), change.OldTime.ToString(@"hh\:mm"),
+                        "manuell", "Nutzer");
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private ShiftAssignment GetOrCreateShift(DateOnly date, ShiftType shift)
+    {
+        if (!_shiftAssignments.TryGetValue((date, shift), out var assignment))
+        {
+            assignment = new ShiftAssignment { Date = date, Shift = shift };
+            _shiftAssignments[(date, shift)] = assignment;
+        }
+        return assignment;
+    }
+
+    private void RebuildView()
+    {
+        if (_isMatrixView)
+            BuildMatrixView();
+        else
+            BuildShiftView();
+        RefreshWarnings();
+    }
+
+    private string DescribeAssignment(IEnumerable<EmployeeDayAssignment> items, DateOnly date, ShiftType shift)
+    {
+        var parts = items
+            .Where(item => item.Date == date && item.Shift == shift && item.EmployeeId is not null)
+            .Select(item =>
+            {
+                var name = _employees.FirstOrDefault(employee => employee.Id == item.EmployeeId)?.Name ?? item.EmployeeId;
+                var kind = item.Kind switch
+                {
+                    AssignmentKind.Vacation => "Urlaub",
+                    AssignmentKind.Sick => "Krank",
+                    _ => "Arbeitszeit"
+                };
+                return $"{name} ({kind})";
+            });
+        return string.Join(", ", parts);
+    }
+
+    private void LogAssignmentChanges(
+        IEnumerable<EmployeeDayAssignment> before,
+        IEnumerable<EmployeeDayAssignment> after,
+        DateOnly from,
+        DateOnly to)
+    {
+        var oldItems = before.ToList();
+        var newItems = after.Where(item => item.Date >= from && item.Date <= to).ToList();
+        for (var date = from; date <= to; date = date.AddDays(1))
+        {
+            foreach (var shift in new[] { ShiftType.Shift1, ShiftType.Shift2 })
+            {
+                var oldText = DescribeAssignment(oldItems, date, shift);
+                var newText = DescribeAssignment(newItems, date, shift);
+                if (oldText != newText)
+                    _database.SaveChangeLog(
+                        $"{date:dd.MM.yyyy} {(shift == ShiftType.Shift1 ? "Schicht 1" : "Schicht 2")}",
+                        oldText, newText, "manuell", "Nutzer");
+            }
+        }
+    }
+
+    private void ShiftTime_Click(object sender, RoutedEventArgs e)
+    {
+        ScheduleGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+        if (GetSelectedDate() is not { } date)
+        {
+            MessageBox.Show("Bitte zuerst einen Tag im Plan auswählen.", "Schichtzeiten",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var shift1 = GetShift(date, ShiftType.Shift1);
+        var shift2 = GetShift(date, ShiftType.Shift2);
+        var automatic1 = _engine.Resolve(date, ShiftType.Shift1, new ShiftAssignment { Date = date, Shift = ShiftType.Shift1 });
+        var automatic2 = _engine.Resolve(date, ShiftType.Shift2, new ShiftAssignment { Date = date, Shift = ShiftType.Shift2 });
+        var dialog = new ShiftTimeWindow(date, shift1, shift2, automatic1, automatic2) { Owner = this };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var oldResolved1 = _engine.Resolve(date, ShiftType.Shift1, shift1);
+        var oldResolved2 = _engine.Resolve(date, ShiftType.Shift2, shift2, shift1);
+        ApplyManualTimes(GetOrCreateShift(date, ShiftType.Shift1), dialog.Shift1);
+        ApplyManualTimes(GetOrCreateShift(date, ShiftType.Shift2), dialog.Shift2);
+        var newShift1 = GetShift(date, ShiftType.Shift1);
+        var newResolved1 = _engine.Resolve(date, ShiftType.Shift1, newShift1);
+        var newResolved2 = _engine.Resolve(date, ShiftType.Shift2, GetShift(date, ShiftType.Shift2), newShift1);
+
+        foreach (var (label, oldValue, newValue) in new[]
+                 {
+                     ("Schicht 1 Beginn", oldResolved1.Start, newResolved1.Start),
+                     ("Schicht 1 Ende", oldResolved1.End, newResolved1.End),
+                     ("Schicht 2 Beginn", oldResolved2.Start, newResolved2.Start),
+                     ("Schicht 2 Ende", oldResolved2.End, newResolved2.End)
+                 })
+        {
+            if (oldValue != newValue)
+                _database.SaveChangeLog($"{date:dd.MM.yyyy} {label}", oldValue.ToString(@"hh\:mm"),
+                    newValue.ToString(@"hh\:mm"), "manuell", "Nutzer");
+        }
+
+        _database.SaveShift(GetShift(date, ShiftType.Shift1));
+        _database.SaveShift(GetShift(date, ShiftType.Shift2));
+        RebuildView();
+    }
+
+    private static void ApplyManualTimes(ShiftAssignment assignment, (TimeSpan? Start, TimeSpan? End) times)
+    {
+        assignment.ManualStart = times.Start;
+        assignment.StartIsManual = times.Start is not null;
+        assignment.ManualEnd = times.End;
+        assignment.EndIsManual = times.End is not null;
+    }
+
+    private void SchoolCinema_Click(object sender, RoutedEventArgs e)
+    {
+        var oldPeriods = _database.LoadSchoolCinemaPeriods();
+        var dialog = new SchoolCinemaWindow(oldPeriods) { Owner = this };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var newPeriods = dialog.Result;
+        if (oldPeriods.OrderBy(p => p.From).SequenceEqual(newPeriods.OrderBy(p => p.From)))
+            return;
+
+        ReplaceSchoolCinemaPeriods(oldPeriods, newPeriods);
+        var settings = _database.LoadSettings();
+        var all = oldPeriods.Concat(newPeriods).ToList();
+        if (!ReconcileShiftTimes(
+                "Die Schulkinowochen wurden geändert.",
+                new ShiftPlanEngine(settings, oldPeriods),
+                new ShiftPlanEngine(settings, newPeriods),
+                all.Min(p => p.From),
+                all.Max(p => p.To)))
+        {
+            ReplaceSchoolCinemaPeriods(newPeriods, oldPeriods);
+            return;
+        }
+
+        string Format(IEnumerable<SchoolCinemaPeriod> items) =>
+            string.Join("; ", items.OrderBy(p => p.From).Select(p => $"{p.From:dd.MM.yyyy}–{p.To:dd.MM.yyyy}"));
+        _database.SaveChangeLog("Schulkinowochen", Format(oldPeriods), Format(newPeriods), "manuell", "Nutzer");
+        LoadMonth();
+    }
+
+    private void ReplaceSchoolCinemaPeriods(
+        IEnumerable<SchoolCinemaPeriod> current,
+        IEnumerable<SchoolCinemaPeriod> replacement)
+    {
+        foreach (var period in current)
+            _database.DeleteSchoolCinemaPeriod(period.From, period.To);
+        foreach (var period in replacement)
+            _database.AddSchoolCinemaPeriod("Schulkinowoche", period.From, period.To);
+    }
+
+    private void Holidays_Click(object sender, RoutedEventArgs e)
+    {
+        new HolidayWindow(_database) { Owner = this }.ShowDialog();
+        LoadMonth();
+    }
+
+    private void ChangeLog_Click(object sender, RoutedEventArgs e)
+        => new ChangeLogWindow(_database.LoadChangeLog()) { Owner = this }.ShowDialog();
 
     private void ChooseDatabaseFolder_Click(object sender, RoutedEventArgs e)
     {

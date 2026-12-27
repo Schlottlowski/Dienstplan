@@ -260,6 +260,8 @@ public sealed class SettingsWindow : Window
     private readonly TextBox _fridayEnd = new();
     private readonly TextBox _schoolStart = new();
     private readonly TextBox _warningThreshold = new();
+    private readonly TextBox _vacationHours = new();
+    private readonly TextBox _sickHours = new();
     private readonly TextBox _outlookCc = new();
 
     public SettingsWindow(AppDatabase database)
@@ -289,6 +291,8 @@ public sealed class SettingsWindow : Window
             ("Ende Schicht 2 Fr/Sa", _fridayEnd),
             ("Schicht 1 Beginn Schulkinowoche", _schoolStart),
             ("Warngrenze (Minuten)", _warningThreshold),
+            ("Gutschrift Urlaub (Stunden)", _vacationHours),
+            ("Gutschrift Krank (Stunden)", _sickHours),
             ("Outlook Cc (HR u. a., mit ; getrennt)", _outlookCc)
         };
         for (var index = 0; index < rows.Length; index++)
@@ -339,6 +343,8 @@ public sealed class SettingsWindow : Window
         _schoolStart.Text = settings.SchoolCinemaShift1Start.ToString(@"hh\:mm");
         _warningThreshold.Text = settings.WarningThresholdMinutes.ToString();
         _outlookCc.Text = settings.OutlookCcRecipients;
+        _vacationHours.Text = settings.VacationHours.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        _sickHours.Text = settings.SickHours.ToString(System.Globalization.CultureInfo.CurrentCulture);
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)

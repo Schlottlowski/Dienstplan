@@ -120,6 +120,11 @@
                                 <MenuItem Header="Veranstaltung hinzufügen" Click="AddEvent_Click"/>
                                 <MenuItem Header="Veranstaltungen aktualisieren" Click="EventImport_Click"/>
                                 <Separator/>
+                                <MenuItem Header="Schichtzeit …" Click="ShiftTime_Click"/>
+                                <MenuItem Header="Schulkinowochen …" Click="SchoolCinema_Click"/>
+                                <MenuItem Header="Ferien …" Click="Holidays_Click"/>
+                                <MenuItem Header="Änderungsprotokoll …" Click="ChangeLog_Click"/>
+                                <Separator/>
                                 <MenuItem Header="Excel-Erstübernahme" Click="InitialImport_Click"/>
                             </ContextMenu>
                         </Button.ContextMenu>

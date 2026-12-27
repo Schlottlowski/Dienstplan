@@ -1,0 +1,463 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using Dienstplan.Core;
+
+namespace Dienstplan.App;
+
+internal static class DialogParts
+{
+    public static StackPanel ButtonRow(params Button[] buttons)
+    {
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+        foreach (var button in buttons)
+        {
+            button.Margin = new Thickness(8, 0, 0, 0);
+            row.Children.Add(button);
+        }
+        return row;
+    }
+
+    public static Button Accent(string text)
+        => new() { Content = text, Style = (Style)Application.Current.FindResource("AccentButton") };
+
+    public static DockPanel Layout(UIElement header, UIElement content, UIElement buttons)
+    {
+        var layout = new DockPanel { Margin = new Thickness(24, 20, 24, 20) };
+        DockPanel.SetDock(header, Dock.Top);
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        layout.Children.Add(header);
+        layout.Children.Add(buttons);
+        layout.Children.Add(content);
+        return layout;
+    }
+
+    public static DataGrid ReadOnlyGrid(object itemsSource, params (string Header, string Path, double Width)[] columns)
+    {
+        var grid = new DataGrid
+        {
+            ItemsSource = (System.Collections.IEnumerable)itemsSource,
+            AutoGenerateColumns = false,
+            CanUserAddRows = false,
+            IsReadOnly = true,
+            HeadersVisibility = DataGridHeadersVisibility.Column
+        };
+        foreach (var (header, path, width) in columns)
+        {
+            grid.Columns.Add(new DataGridTextColumn
+            {
+                Header = header,
+                Binding = new System.Windows.Data.Binding(path),
+                Width = new DataGridLength(width, DataGridLengthUnitType.Star)
+            });
+        }
+        return grid;
+    }
+
+    public static bool TryTime(string text, out TimeSpan? time)
+    {
+        time = null;
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
+        if (!TimeSpan.TryParseExact(text.Trim(), @"hh\:mm", CultureInfo.InvariantCulture, out var parsed))
+            return false;
+        time = parsed;
+        return true;
+    }
+}
+
+// Zeitabgleichsdialog (Anforderungen 8.3): keine Aktion gilt implizit, Schließen entspricht „Abbrechen“.
+public sealed class TimeReconcileWindow : Window
+{
+    public TimeReconcileDecision Decision { get; private set; } = TimeReconcileDecision.Cancel;
+
+    public TimeReconcileWindow(string reason, IReadOnlyList<ShiftTimeChange> changes)
+    {
+        Title = "Zeitabgleich";
+        Width = 640;
+        Height = 480;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+
+        var grid = DialogParts.ReadOnlyGrid(
+            changes.Select(c => new
+            {
+                Datum = c.Date.ToString("dd.MM.yyyy"),
+                Schicht = c.Shift == ShiftType.Shift1 ? "Schicht 1" : "Schicht 2",
+                Zeit = c.Boundary == ShiftBoundary.Start ? "Beginn" : "Ende",
+                Alt = c.OldTime.ToString(@"hh\:mm"),
+                Neu = c.NewTime.ToString(@"hh\:mm")
+            }).ToList(),
+            ("Datum", "Datum", 1.2), ("Schicht", "Schicht", 1), ("Zeit", "Zeit", 1),
+            ("Alte Zeit", "Alt", 1), ("Neue vorgeschlagene Zeit", "Neu", 1.4));
+
+        var auto = DialogParts.Accent("Automatisch übernehmen");
+        auto.Click += (_, _) => Close(TimeReconcileDecision.ApplyAutomatically);
+        var keep = new Button { Content = "Manuell behalten" };
+        keep.Click += (_, _) => Close(TimeReconcileDecision.KeepManual);
+        var cancel = new Button { Content = "Abbrechen", IsCancel = true };
+        cancel.Click += (_, _) => Close(TimeReconcileDecision.Cancel);
+
+        Content = DialogParts.Layout(
+            DialogStyle.Header("Zeitabgleich", $"{reason} Betroffene Schichtzeiten (inkl. abhängiger Zeiten):"),
+            grid,
+            DialogParts.ButtonRow(auto, keep, cancel));
+    }
+
+    private void Close(TimeReconcileDecision decision)
+    {
+        Decision = decision;
+        DialogResult = decision != TimeReconcileDecision.Cancel;
+    }
+}
+
+public sealed class ShiftTimeWindow : Window
+{
+    private readonly TextBox _shift1Start = new();
+    private readonly TextBox _shift1End = new();
+    private readonly TextBox _shift2Start = new();
+    private readonly TextBox _shift2End = new();
+
+    public (TimeSpan? Start, TimeSpan? End) Shift1 { get; private set; }
+    public (TimeSpan? Start, TimeSpan? End) Shift2 { get; private set; }
+
+    public ShiftTimeWindow(
+        DateOnly date,
+        ShiftAssignment shift1,
+        ShiftAssignment shift2,
+        ResolvedShift automatic1,
+        ResolvedShift automatic2)
+    {
+        Title = "Schichtzeiten";
+        Width = 520;
+        SizeToContent = SizeToContent.Height;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+
+        Fill(_shift1Start, shift1.StartIsManual ? shift1.ManualStart : null);
+        Fill(_shift1End, shift1.EndIsManual ? shift1.ManualEnd : null);
+        Fill(_shift2Start, shift2.StartIsManual ? shift2.ManualStart : null);
+        Fill(_shift2End, shift2.EndIsManual ? shift2.ManualEnd : null);
+
+        var fields = new Grid();
+        fields.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        fields.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
+        fields.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
+        AddRow(fields, 0, "Schicht 1 Beginn", $"automatisch {automatic1.Start:hh\\:mm}", _shift1Start);
+        AddRow(fields, 1, "Schicht 1 Ende", $"automatisch {automatic1.End:hh\\:mm}", _shift1End);
+        AddRow(fields, 2, "Schicht 2 Beginn", $"automatisch {automatic2.Start:hh\\:mm}", _shift2Start);
+        AddRow(fields, 3, "Schicht 2 Ende", $"automatisch {automatic2.End:hh\\:mm}", _shift2End);
+
+        var cancel = new Button { Content = "Abbrechen", IsCancel = true };
+        var save = DialogParts.Accent("Übernehmen");
+        save.IsDefault = true;
+        save.Click += Save_Click;
+        Content = new StackPanel
+        {
+            Margin = new Thickness(24, 20, 24, 20),
+            Children =
+            {
+                DialogStyle.Header($"Schichtzeiten {date:dd.MM.yyyy}", "Leeres Feld = automatische Zeit (HH:mm)"),
+                new Border { Style = (Style)FindResource("Card"), Child = fields },
+                DialogParts.ButtonRow(cancel, save)
+            }
+        };
+    }
+
+    private static void Fill(TextBox box, TimeSpan? time)
+        => box.Text = time?.ToString(@"hh\:mm") ?? "";
+
+    private static void AddRow(Grid grid, int row, string label, string automatic, TextBox box)
+    {
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var title = new TextBlock { Text = label, Margin = new Thickness(0, 6, 8, 6), VerticalAlignment = VerticalAlignment.Center };
+        var hint = new TextBlock
+        {
+            Text = automatic,
+            Style = (Style)Application.Current.FindResource("Caption"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        box.Margin = new Thickness(0, 6, 0, 6);
+        box.HorizontalContentAlignment = HorizontalAlignment.Center;
+        foreach (var (element, column) in new UIElement[] { title, hint, box }.Select((e, i) => (e, i)))
+        {
+            Grid.SetRow(element, row);
+            Grid.SetColumn(element, column);
+            grid.Children.Add(element);
+        }
+    }
+
+    private void Save_Click(object sender, RoutedEventArgs e)
+    {
+        if (!DialogParts.TryTime(_shift1Start.Text, out var s1Start) ||
+            !DialogParts.TryTime(_shift1End.Text, out var s1End) ||
+            !DialogParts.TryTime(_shift2Start.Text, out var s2Start) ||
+            !DialogParts.TryTime(_shift2End.Text, out var s2End))
+        {
+            MessageBox.Show("Zeiten müssen im Format HH:mm eingegeben werden.", "Schichtzeiten",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        Shift1 = (s1Start, s1End);
+        Shift2 = (s2Start, s2End);
+        DialogResult = true;
+    }
+}
+
+public sealed class SchoolCinemaWindow : Window
+{
+    private readonly ObservableCollection<PeriodRow> _rows;
+    private readonly DatePicker _from = new();
+    private readonly DatePicker _to = new();
+    private readonly DataGrid _grid;
+
+    public IReadOnlyList<SchoolCinemaPeriod> Result =>
+        _rows.Select(r => new SchoolCinemaPeriod(r.From, r.To)).ToList();
+
+    public SchoolCinemaWindow(IEnumerable<SchoolCinemaPeriod> periods)
+    {
+        Title = "Schulkinowochen";
+        Width = 520;
+        Height = 460;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+        _rows = new ObservableCollection<PeriodRow>(periods.Select(p => new PeriodRow(p.From, p.To)));
+        _grid = DialogParts.ReadOnlyGrid(_rows, ("Von", "FromText", 1), ("Bis", "ToText", 1));
+
+        var add = new Button { Content = "Hinzufügen" };
+        add.Click += Add_Click;
+        var remove = new Button { Content = "Entfernen" };
+        remove.Click += (_, _) =>
+        {
+            if (_grid.SelectedItem is PeriodRow row)
+                _rows.Remove(row);
+        };
+        var input = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        input.Children.Add(_from);
+        input.Children.Add(new TextBlock { Text = " bis ", VerticalAlignment = VerticalAlignment.Center });
+        input.Children.Add(_to);
+        add.Margin = new Thickness(8, 0, 0, 0);
+        remove.Margin = new Thickness(8, 0, 0, 0);
+        input.Children.Add(add);
+        input.Children.Add(remove);
+
+        var body = new DockPanel();
+        DockPanel.SetDock(input, Dock.Bottom);
+        body.Children.Add(input);
+        body.Children.Add(_grid);
+
+        var cancel = new Button { Content = "Abbrechen", IsCancel = true };
+        var save = DialogParts.Accent("Speichern");
+        save.IsDefault = true;
+        save.Click += (_, _) => DialogResult = true;
+        Content = DialogParts.Layout(
+            DialogStyle.Header("Schulkinowochen", "Zeiträume, in denen Schicht 1 früher beginnt"),
+            body,
+            DialogParts.ButtonRow(cancel, save));
+    }
+
+    private void Add_Click(object sender, RoutedEventArgs e)
+    {
+        if (_from.SelectedDate is not { } from || _to.SelectedDate is not { } to || to < from)
+        {
+            MessageBox.Show("Bitte einen gültigen Zeitraum wählen (Ende nicht vor Beginn).", "Schulkinowochen",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var row = new PeriodRow(DateOnly.FromDateTime(from), DateOnly.FromDateTime(to));
+        if (_rows.Any(r => r.From <= row.To && row.From <= r.To))
+        {
+            MessageBox.Show("Der Zeitraum überschneidet sich mit einem vorhandenen Eintrag.", "Schulkinowochen",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        _rows.Add(row);
+    }
+
+    private sealed record PeriodRow(DateOnly From, DateOnly To)
+    {
+        public string FromText => From.ToString("dd.MM.yyyy");
+        public string ToText => To.ToString("dd.MM.yyyy");
+    }
+}
+
+public sealed class HolidayWindow : Window
+{
+    private readonly AppDatabase _database;
+    private readonly TextBox _name = new();
+    private readonly DatePicker _from = new();
+    private readonly DatePicker _to = new();
+    private readonly ObservableCollection<HolidayRow> _rows = new();
+    private readonly DataGrid _grid;
+
+    public HolidayWindow(AppDatabase database)
+    {
+        _database = database;
+        Title = "Ferien";
+        Width = 620;
+        Height = 500;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+        _grid = DialogParts.ReadOnlyGrid(_rows,
+            ("Name", "Holiday.Name", 1.5), ("Von", "FromText", 1), ("Bis", "ToText", 1), ("Quelle", "Source", 1));
+        Reload();
+
+        _name.Width = 140;
+        var add = new Button { Content = "Manuell hinzufügen", Margin = new Thickness(8, 0, 0, 0) };
+        add.Click += Add_Click;
+        var remove = new Button { Content = "Entfernen", Margin = new Thickness(8, 0, 0, 0) };
+        remove.Click += Remove_Click;
+        var input = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        input.Children.Add(_name);
+        input.Children.Add(_from);
+        input.Children.Add(new TextBlock { Text = " bis ", VerticalAlignment = VerticalAlignment.Center });
+        input.Children.Add(_to);
+        input.Children.Add(add);
+        input.Children.Add(remove);
+
+        var body = new DockPanel();
+        DockPanel.SetDock(input, Dock.Bottom);
+        body.Children.Add(input);
+        body.Children.Add(_grid);
+
+        var close = new Button { Content = "Schließen", IsCancel = true, IsDefault = true };
+        Content = DialogParts.Layout(
+            DialogStyle.Header("Ferien", "Manuell erfasste Einträge werden durch Internetdaten nie überschrieben"),
+            body,
+            DialogParts.ButtonRow(close));
+    }
+
+    private void Reload()
+    {
+        _rows.Clear();
+        foreach (var holiday in _database.LoadHolidays())
+            _rows.Add(new HolidayRow(holiday));
+    }
+
+    private void Add_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_name.Text) ||
+            _from.SelectedDate is not { } from || _to.SelectedDate is not { } to || to < from)
+        {
+            MessageBox.Show("Bitte Name und einen gültigen Zeitraum angeben.", "Ferien",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var fromDate = DateOnly.FromDateTime(from);
+        var toDate = DateOnly.FromDateTime(to);
+        _database.AddHoliday(_name.Text.Trim(), fromDate, toDate, manual: true);
+        _database.SaveChangeLog(
+            $"Ferien {_name.Text.Trim()}", "", $"{fromDate:dd.MM.yyyy}–{toDate:dd.MM.yyyy}",
+            "manuell", "Nutzer");
+        _name.Clear();
+        Reload();
+    }
+
+    private void Remove_Click(object sender, RoutedEventArgs e)
+    {
+        if (_grid.SelectedItem is not HolidayRow { Holiday.Manual: true } row)
+        {
+            MessageBox.Show("Nur manuell erfasste Ferien können entfernt werden.", "Ferien",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        _database.DeleteHoliday(row.Holiday.Name, row.Holiday.From, row.Holiday.To);
+        _database.SaveChangeLog(
+            $"Ferien {row.Holiday.Name}", $"{row.Holiday.From:dd.MM.yyyy}–{row.Holiday.To:dd.MM.yyyy}", "",
+            "manuell", "Nutzer");
+        Reload();
+    }
+
+    // Einstiegspunkt für den Internetabruf: Änderungen werden erst nach Bestätigung angewendet.
+    public static bool ConfirmAndApplyImport(Window owner, AppDatabase database, IReadOnlyList<Holiday> imported)
+    {
+        var existing = database.LoadHolidays();
+        var preview = database.ReplaceImportedHolidays(imported, applyChanges: false);
+        var summary = HolidayChangeSummary.Build(existing, imported, preview.ManualConflicts);
+        if (!summary.HasChanges && summary.ManualKept.Count == 0)
+            return false;
+
+        var dialog = new HolidayUpdateWindow(summary) { Owner = owner };
+        if (dialog.ShowDialog() != true)
+            return false;
+
+        database.ReplaceImportedHolidays(imported, applyChanges: true);
+        database.SaveChangeLog(
+            "Ferien (Internetdaten)",
+            $"{summary.Removed.Count} entfernt",
+            $"{summary.Added.Count} neu",
+            "automatisch", "Regel/Einstellung");
+        return true;
+    }
+
+    private sealed record HolidayRow(Holiday Holiday)
+    {
+        public string FromText => Holiday.From.ToString("dd.MM.yyyy");
+        public string ToText => Holiday.To.ToString("dd.MM.yyyy");
+        public string Source => Holiday.Manual ? "Manuell" : "Internet";
+    }
+}
+
+public sealed class HolidayUpdateWindow : Window
+{
+    public HolidayUpdateWindow(HolidayChangeSummary summary)
+    {
+        Title = "Ferien aktualisieren";
+        Width = 560;
+        Height = 480;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+
+        static string Line(Holiday h) => $"{h.Name}: {h.From:dd.MM.yyyy}–{h.To:dd.MM.yyyy}";
+        var lines = new List<string> { $"Unverändert: {summary.Unchanged}" };
+        lines.Add($"Neu ({summary.Added.Count}):");
+        lines.AddRange(summary.Added.Select(h => "  + " + Line(h)));
+        lines.Add($"Entfernt ({summary.Removed.Count}):");
+        lines.AddRange(summary.Removed.Select(h => "  − " + Line(h)));
+        lines.Add($"Manuelle Einträge mit abweichenden Internetdaten – bleiben erhalten ({summary.ManualKept.Count}):");
+        lines.AddRange(summary.ManualKept.Select(h => "  = " + Line(h)));
+
+        var apply = DialogParts.Accent("Änderungen übernehmen");
+        apply.Click += (_, _) => DialogResult = true;
+        var cancel = new Button { Content = "Abbrechen", IsCancel = true };
+        Content = DialogParts.Layout(
+            DialogStyle.Header("Ferien aktualisieren", "Abgerufene Änderungen werden erst nach Bestätigung angewendet."),
+            new ScrollViewer { Content = new TextBlock { Text = string.Join("\n", lines), TextWrapping = TextWrapping.Wrap } },
+            DialogParts.ButtonRow(cancel, apply));
+    }
+}
+
+public sealed class ChangeLogWindow : Window
+{
+    public ChangeLogWindow(IReadOnlyList<ChangeLogEntry> entries)
+    {
+        Title = "Änderungsprotokoll";
+        Width = 900;
+        Height = 520;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+        var grid = DialogParts.ReadOnlyGrid(
+            entries.Select(e => new
+            {
+                Zeit = e.ChangedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm"),
+                e.Target,
+                Alt = e.PreviousValue,
+                Neu = e.NewValue,
+                Art = e.ChangeKind,
+                Quelle = e.Source
+            }).ToList(),
+            ("Zeitpunkt", "Zeit", 1.2), ("Zelle/Datensatz", "Target", 2), ("Vorher", "Alt", 1.3),
+            ("Nachher", "Neu", 1.3), ("Art", "Art", 0.9), ("Quelle", "Quelle", 1.2));
+        var close = new Button { Content = "Schließen", IsCancel = true, IsDefault = true };
+        Content = DialogParts.Layout(
+            DialogStyle.Header("Änderungsprotokoll", "Manuelle und automatische Änderungen (neueste zuerst)"),
+            grid,
+            DialogParts.ButtonRow(close));
+    }
+}
