@@ -839,12 +839,24 @@ public partial class MainWindow : Window
         if (candidates.Count == 0)
             return;
 
-        var counterShift = source.Shift == ShiftType.Shift1 ? ShiftType.Shift2 : ShiftType.Shift1;
-        var dialog = new CounterShiftWindow(source.Date, counterShift, candidates) { Owner = this };
-        if (dialog.ShowDialog() != true || dialog.Selected is null)
+        Employee? selected;
+        if (candidates.Count == 1)
+        {
+            selected = candidates[0];
+        }
+        else
+        {
+            var counterShift = source.Shift == ShiftType.Shift1 ? ShiftType.Shift2 : ShiftType.Shift1;
+            var dialog = new CounterShiftWindow(source.Date, counterShift, candidates) { Owner = this };
+            if (dialog.ShowDialog() != true)
+                return;
+            selected = dialog.Selected;
+        }
+
+        if (selected is null)
             return;
 
-        var counter = EmployeeDayAssignmentEditor.CreateCounterShift(source, dialog.Selected);
+        var counter = EmployeeDayAssignmentEditor.CreateCounterShift(source, selected);
         _employeeAssignments[(counter.Date, counter.EmployeeId!)] = counter;
         MarkDirty();
         // Neuaufbau erst nach Ende der Zellbearbeitung, sonst wirft das DataGrid (Refresh während EditItem).

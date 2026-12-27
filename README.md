@@ -165,6 +165,7 @@ Die priorisierten weiteren Arbeiten sind in
 - Gegenschicht: Nach dem Setzen einer Arbeitsschicht (Früh/Spät, jeder Wochentag) erscheint
   eine Auswahl freier Vollzeitkräfte; ein Klick weist die Gegenschicht zu, „Keine“ bricht ab.
   Nicht angeboten bei belegter Gegenschicht, Urlaub/Krank, Löschen oder bereits am Tag eingetragenen Personen.
+  Gibt es genau eine freie Vollzeitkraft, wird die Gegenschicht ohne Dialog automatisch zugewiesen.
 - Fußzeile: Monatssumme (gutgeschrieben inkl. Urlaub/Krank je 8 h, davon gearbeitet).
 
 ### Warnungen (Seitenpanel)
