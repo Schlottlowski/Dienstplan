@@ -73,7 +73,9 @@ public sealed class EmployeeManagerWindow : Window
         {
             Header = "Rolle",
             ItemsSource = new[] { "Vollzeit", "Aushilfe" },
-            SelectedItemBinding = new System.Windows.Data.Binding(nameof(EmployeeEditRow.Role))
+            SelectedItemBinding = new System.Windows.Data.Binding(nameof(EmployeeEditRow.Role)),
+            ElementStyle = (Style)FindResource("CellCombo"),
+            EditingElementStyle = (Style)FindResource("CellCombo")
         });
         _grid.Columns.Add(new DataGridTextColumn
         {
