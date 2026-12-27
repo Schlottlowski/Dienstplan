@@ -1563,9 +1563,20 @@ public sealed class ScheduleRow : INotifyPropertyChanged
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
-public sealed record EmployeeChoice(string Id, string Name);
-public sealed record KindChoice(AssignmentKind Kind, string Name);
-public sealed record MatrixChoice(string Value, string Name);
+public sealed record EmployeeChoice(string Id, string Name)
+{
+    public override string ToString() => Name;
+}
+
+public sealed record KindChoice(AssignmentKind Kind, string Name)
+{
+    public override string ToString() => Name;
+}
+
+public sealed record MatrixChoice(string Value, string Name)
+{
+    public override string ToString() => Name;
+}
 
 public sealed record WarningRow(
     DateOnly Date,
