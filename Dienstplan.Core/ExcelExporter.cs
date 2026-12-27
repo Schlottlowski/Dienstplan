@@ -204,7 +204,6 @@ public sealed class ExcelExporter
             sheet.Cell(dayRow, 1).Style.DateFormat.Format = "dd.MM.yyyy";
 
             var assignmentsForDay = employeeAssignments.Where(a => a.Date == day).ToArray();
-            var shiftsForDay = shiftAssignments.Where(s => s.Date == day).ToArray();
             decimal dayWorked = 0m;
             decimal dayVacation = 0m;
             decimal daySick = 0m;
@@ -235,10 +234,6 @@ public sealed class ExcelExporter
                 decimal employeeHours = 0m;
                 if (workAssignment != null)
                 {
-                    var employeeShiftAssignments = shiftsForDay
-                        .Where(s => s.EmployeeId == employee.Id && s.Kind == AssignmentKind.Work)
-                        .ToArray();
-
                     if (workAssignment.Shift == ShiftType.Both)
                     {
                         var shift1 = GetShift(day, ShiftType.Shift1);
@@ -253,17 +248,13 @@ public sealed class ExcelExporter
                     }
                     else
                     {
-                        foreach (var shift in employeeShiftAssignments)
-                            employeeHours += engine.CalculateWorkedHours(ResolveShift(day, shift));
-
-                        if (employeeShiftAssignments.Length > 0)
-                        {
-                            var resolved = ResolveShift(day, employeeShiftAssignments[0]);
-                            sheet.Cell(dayRow, nameColumn).Value = resolved.Start;
-                            sheet.Cell(dayRow, nameColumn + 1).Value = resolved.End;
-                            sheet.Cell(dayRow, nameColumn).Style.DateFormat.Format = "hh:mm";
-                            sheet.Cell(dayRow, nameColumn + 1).Style.DateFormat.Format = "hh:mm";
-                        }
+                        // Zeiten kommen aus dem Slot (inkl. manueller Anpassung), nicht aus einer Mitarbeiter-Zeile der shifts-Tabelle.
+                        var resolved = ResolveShift(day, GetShift(day, workAssignment.Shift ?? ShiftType.Shift1));
+                        employeeHours += engine.CalculateWorkedHours(resolved);
+                        sheet.Cell(dayRow, nameColumn).Value = resolved.Start;
+                        sheet.Cell(dayRow, nameColumn + 1).Value = resolved.End;
+                        sheet.Cell(dayRow, nameColumn).Style.DateFormat.Format = "hh:mm";
+                        sheet.Cell(dayRow, nameColumn + 1).Style.DateFormat.Format = "hh:mm";
                     }
                     totals[employee.Id][0] += employeeHours;
                     dayWorked += employeeHours;

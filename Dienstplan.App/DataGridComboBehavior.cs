@@ -20,7 +20,8 @@ public static class DataGridComboBehavior
         var cell = FindAncestor<DataGridCell>(source);
         if (cell is null || cell.IsEditing || cell.IsReadOnly ||
             cell.Column is not DataGridComboBoxColumn ||
-            FindAncestor<DataGridColumnHeader>(source) is not null)
+            FindAncestor<DataGridColumnHeader>(source) is not null ||
+            FindAncestor<Button>(source) is not null)
             return;
 
         e.Handled = true;

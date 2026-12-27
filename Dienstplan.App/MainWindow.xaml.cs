@@ -382,7 +382,11 @@ public partial class MainWindow : Window
         table.Columns.Add("__Log", typeof(string));
         table.Columns.Add("__LogTip", typeof(string));
         foreach (var employee in _employees)
+        {
             table.Columns.Add(employee.Id, typeof(string));
+            table.Columns.Add(MatrixTimeColumn(employee.Id), typeof(string));
+            table.Columns.Add(MatrixWorkColumn(employee.Id), typeof(bool));
+        }
 
         var to = new DateOnly(_month.Year, _month.Month, DateTime.DaysInMonth(_month.Year, _month.Month));
         for (var date = _month; date <= to; date = date.AddDays(1))
@@ -401,7 +405,10 @@ public partial class MainWindow : Window
             row["__LogTip"] = (object?)BuildChangeTip(date) ?? DBNull.Value;
             foreach (var employee in _employees)
             {
+                var timeLabel = "";
+                var isWork = false;
                 if (_employeeAssignments.TryGetValue((date, employee.Id), out var assignment))
+                {
                     row[employee.Id] = assignment.Kind switch
                     {
                         AssignmentKind.Vacation => "Vacation",
@@ -414,8 +421,17 @@ public partial class MainWindow : Window
                             _ => "Shift1"
                         }
                     };
+                    if (assignment.Kind == AssignmentKind.Work)
+                    {
+                        isWork = true;
+                        timeLabel = ShiftTimeOverrides.FormatLabel(
+                            ShiftTimeOverrides.Describe(_engine, date, assignment.Shift ?? ShiftType.Shift1, GetShift));
+                    }
+                }
                 else
                     row[employee.Id] = "";
+                row[MatrixTimeColumn(employee.Id)] = timeLabel;
+                row[MatrixWorkColumn(employee.Id)] = isWork;
             }
             table.Rows.Add(row);
         }
@@ -556,7 +572,102 @@ public partial class MainWindow : Window
             (employeeId, "Sick", "SickBrush", "SickInkBrush"),
             (employeeId, "Blocked", "BlockerBrush", "BlockerInkBrush"));
         AddColumnSeparator(style);
+        style.Setters.Add(new Setter(FrameworkElement.TagProperty, employeeId));
+        style.Setters.Add(new Setter(Control.TemplateProperty, CreateMatrixCellTemplate(employeeId)));
+        style.Setters.Add(new EventSetter(
+            System.Windows.Controls.Primitives.ButtonBase.ClickEvent,
+            new RoutedEventHandler(MatrixTimeButton_Click)));
         return style;
+    }
+
+    private static string MatrixTimeColumn(string employeeId) => $"{employeeId}__Time";
+
+    private static string MatrixWorkColumn(string employeeId) => $"{employeeId}__Work";
+
+    // Zelle wie die Standardzelle, ergänzt um Zeit-Label (nur bei angepassten Zeiten) und Hover-Icon (nur bei Arbeitsschichten).
+    private ControlTemplate CreateMatrixCellTemplate(string employeeId)
+    {
+        FrameworkElementFactory FromTemplatedParent(FrameworkElementFactory factory, DependencyProperty target, DependencyProperty source)
+        {
+            factory.SetBinding(target, new Binding
+            {
+                RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent),
+                Path = new PropertyPath(source)
+            });
+            return factory;
+        }
+
+        var border = new FrameworkElementFactory(typeof(Border));
+        FromTemplatedParent(border, Border.BackgroundProperty, Control.BackgroundProperty);
+        FromTemplatedParent(border, Border.PaddingProperty, Control.PaddingProperty);
+        FromTemplatedParent(border, Border.BorderBrushProperty, Control.BorderBrushProperty);
+        FromTemplatedParent(border, Border.BorderThicknessProperty, Control.BorderThicknessProperty);
+        border.SetValue(FrameworkElement.SnapsToDevicePixelsProperty, true);
+
+        var grid = new FrameworkElementFactory(typeof(Grid));
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        grid.AppendChild(presenter);
+
+        // Rechts neben dem Dropdown-Pfeil der ComboBox (Padding 26)
+        var overlay = new FrameworkElementFactory(typeof(StackPanel));
+        overlay.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+        overlay.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Right);
+        overlay.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        overlay.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 28, 0));
+
+        var label = new FrameworkElementFactory(typeof(TextBlock));
+        label.SetBinding(TextBlock.TextProperty, new Binding($"[{MatrixTimeColumn(employeeId)}]") { Mode = BindingMode.OneWay });
+        label.SetValue(TextBlock.FontSizeProperty, 11.0);
+        label.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+        label.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        label.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        label.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 2, 0));
+        overlay.AppendChild(label);
+
+        var button = new FrameworkElementFactory(typeof(Button), "TimeButton");
+        button.SetValue(FrameworkElement.StyleProperty, FindResource("CellIconButton"));
+        button.SetValue(ContentControl.ContentProperty, "\uE916");
+        button.SetValue(FrameworkElement.ToolTipProperty, "Zeiten anpassen");
+        button.SetValue(UIElement.OpacityProperty, 0.0);
+        overlay.AppendChild(button);
+        grid.AppendChild(overlay);
+        border.AppendChild(grid);
+
+        var template = new ControlTemplate(typeof(DataGridCell)) { VisualTree = border };
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(UIElement.OpacityProperty, 1.0, "TimeButton"));
+        template.Triggers.Add(hover);
+        var notWork = new DataTrigger
+        {
+            Binding = new Binding($"[{MatrixWorkColumn(employeeId)}]"),
+            Value = false
+        };
+        notWork.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed, "TimeButton"));
+        template.Triggers.Add(notWork);
+        return template;
+    }
+
+    private void MatrixTimeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not DataGridCell { Tag: string employeeId, DataContext: DataRowView row } ||
+            e.OriginalSource is not Button ||
+            !DateOnly.TryParseExact(row["__Date"]?.ToString(), "yyyy-MM-dd", out var date) ||
+            !_employeeAssignments.TryGetValue((date, employeeId), out var assignment) ||
+            assignment.Kind != AssignmentKind.Work)
+            return;
+
+        e.Handled = true;
+        var shift = assignment.Shift ?? ShiftType.Shift1;
+        var span = ShiftTimeOverrides.Describe(_engine, date, shift, GetShift);
+        var name = _employees.FirstOrDefault(employee => employee.Id == employeeId)?.Name ?? employeeId;
+        var slot = shift switch { ShiftType.Both => "Beide Schichten", ShiftType.Shift2 => "Schicht 2", _ => "Schicht 1" };
+        var dialog = new ShiftTimeCellWindow($"{name} · {date:ddd dd.MM.yyyy} · {slot}", span) { Owner = this };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        ApplyShiftTimeChange(date, () =>
+            ShiftTimeOverrides.Apply(shift, date, span, dialog.Start, dialog.End, GetOrCreateShift));
     }
 
     // Trennlinie rechts der Zelle (Matrix-Ansicht), bei vielen Mitarbeitern besser lesbar.
@@ -620,15 +731,15 @@ public partial class MainWindow : Window
         };
     }
 
+    // Zeit-Zelle der Schichten-Ansicht: "HH:mm-HH:mm" direkt bearbeitbar (leer = Standardzeit).
     private DataGridTextColumn CreateTextColumn(string propertyName, string header)
     {
         return new DataGridTextColumn
         {
             Header = header,
-            Binding = new Binding(propertyName) { Mode = BindingMode.OneWay },
-            IsReadOnly = true,
+            Binding = new Binding(propertyName) { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.LostFocus },
             ElementStyle = (Style)FindResource("CellTextMuted"),
-            Width = new DataGridLength(100)
+            Width = new DataGridLength(110)
         };
     }
 
@@ -793,11 +904,25 @@ public partial class MainWindow : Window
 
     private void ScheduleGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
     {
-        if (e.EditAction == DataGridEditAction.Commit)
+        var isTimeEdit = e.Column is DataGridTextColumn { Binding: Binding { Path.Path: "Shift1Time" or "Shift2Time" } };
+        if (e.EditAction == DataGridEditAction.Commit && !isTimeEdit)
             MarkDirty();
 
         if (e.Row.Item is ScheduleRow row)
         {
+            if (e.Column is DataGridTextColumn { Binding: Binding { Path.Path: "Shift1Time" or "Shift2Time" } timeBinding })
+            {
+                if (e.EditAction == DataGridEditAction.Commit && e.EditingElement is TextBox box)
+                {
+                    var shift = timeBinding.Path.Path == "Shift1Time" ? ShiftType.Shift1 : ShiftType.Shift2;
+                    var text = box.Text;
+                    // Neuaufbau erst nach Ende der Zellbearbeitung (DataGrid wirft sonst während EditItem).
+                    Dispatcher.BeginInvoke(() => ApplyShiftViewTimeEdit(row.Date, shift, text),
+                        System.Windows.Threading.DispatcherPriority.ContextIdle);
+                }
+                return;
+            }
+
             Dispatcher.BeginInvoke(() => ApplyRowAssignments(row));
             return;
         }
@@ -1274,10 +1399,20 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() != true)
             return;
 
+        ApplyShiftTimeChange(date, () =>
+        {
+            ShiftTimeOverrides.SetTimes(GetOrCreateShift(date, ShiftType.Shift1), dialog.Shift1.Start, dialog.Shift1.End);
+            ShiftTimeOverrides.SetTimes(GetOrCreateShift(date, ShiftType.Shift2), dialog.Shift2.Start, dialog.Shift2.End);
+        });
+    }
+
+    // Wendet eine Zeitänderung an, protokolliert geänderte Grenzen, speichert beide Schicht-Slots und baut die Ansicht neu auf.
+    private void ApplyShiftTimeChange(DateOnly date, Action change)
+    {
+        var shift1 = GetShift(date, ShiftType.Shift1);
         var oldResolved1 = _engine.Resolve(date, ShiftType.Shift1, shift1);
-        var oldResolved2 = _engine.Resolve(date, ShiftType.Shift2, shift2, shift1);
-        ApplyManualTimes(GetOrCreateShift(date, ShiftType.Shift1), dialog.Shift1);
-        ApplyManualTimes(GetOrCreateShift(date, ShiftType.Shift2), dialog.Shift2);
+        var oldResolved2 = _engine.Resolve(date, ShiftType.Shift2, GetShift(date, ShiftType.Shift2), shift1);
+        change();
         var newShift1 = GetShift(date, ShiftType.Shift1);
         var newResolved1 = _engine.Resolve(date, ShiftType.Shift1, newShift1);
         var newResolved2 = _engine.Resolve(date, ShiftType.Shift2, GetShift(date, ShiftType.Shift2), newShift1);
@@ -1300,12 +1435,20 @@ public partial class MainWindow : Window
         RebuildView();
     }
 
-    private static void ApplyManualTimes(ShiftAssignment assignment, (TimeSpan? Start, TimeSpan? End) times)
+    // Schichten-Ansicht: Zeit-Zelle "HH:mm-HH:mm" bearbeitet; leer = Standardzeiten.
+    private void ApplyShiftViewTimeEdit(DateOnly date, ShiftType shift, string text)
     {
-        assignment.ManualStart = times.Start;
-        assignment.StartIsManual = times.Start is not null;
-        assignment.ManualEnd = times.End;
-        assignment.EndIsManual = times.End is not null;
+        var span = ShiftTimeOverrides.Describe(_engine, date, shift, GetShift);
+        if (!ShiftTimeOverrides.TryParseRange(text, span, out var start, out var end))
+        {
+            MessageBox.Show(this, "Bitte die Zeit als HH:mm-HH:mm eingeben (leer = Standardzeit).", "Schichtzeit",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            RebuildView();
+            return;
+        }
+
+        ApplyShiftTimeChange(date, () =>
+            ShiftTimeOverrides.Apply(shift, date, span, start ?? span.AutoStart, end ?? span.AutoEnd, GetOrCreateShift));
     }
 
     private void SchoolCinema_Click(object sender, RoutedEventArgs e)
