@@ -33,7 +33,6 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(appFolder);
         var databasePath = Path.Combine(appFolder, "dienstplan.sqlite");
         _database = new AppDatabase(databasePath);
-        _database.SeedSpecialEventExamples();
         _month = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1);
         _isMatrixView = _database.GetMetadata("schedule_view") == "matrix";
 
@@ -41,6 +40,7 @@ public partial class MainWindow : Window
         LoadEmployees();
         SeedDefaultEmployees();
         LoadMonth();
+        Loaded += (_, _) => RunEventImport(interactive: false);
     }
 
     private void ToggleWarnings_Click(object sender, RoutedEventArgs e)
@@ -752,32 +752,76 @@ public partial class MainWindow : Window
         }
     }
 
-    private void EventImport_Click(object sender, RoutedEventArgs e)
+    private void EventImport_Click(object sender, RoutedEventArgs e) => RunEventImport(interactive: true);
+
+    private void RunEventImport(bool interactive)
     {
         var importer = new SpecialEventImporter(_database);
-        var knownPath = importer.GetSourcePath();
-        var dialog = new OpenFileDialog
+        var sourcePath = importer.GetSourcePath();
+        if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
         {
-            Title = "Veranstaltungs-Arbeitsmappe auswählen",
-            Filter = "Excel-Arbeitsmappen|*.xlsm;*.xlsx",
-            FileName = !string.IsNullOrWhiteSpace(knownPath) ? knownPath : ""
-        };
-        if (dialog.ShowDialog() != true)
+            if (!interactive)
+                return;
+            var dialog = new OpenFileDialog
+            {
+                Title = "Veranstaltungs-Arbeitsmappe auswählen",
+                Filter = "Excel-Arbeitsmappen|*.xlsm;*.xlsx",
+                FileName = sourcePath ?? ""
+            };
+            if (dialog.ShowDialog() != true)
+                return;
+            sourcePath = dialog.FileName;
+        }
+
+        if (interactive &&
+            MessageBox.Show(
+                "Bitte die Quelldatei in Excel schließen und danach mit OK importieren.\n" +
+                "Bleibt sie geöffnet, wird der zuletzt gespeicherte Stand gelesen.",
+                "Sonderveranstaltungen",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Information) != MessageBoxResult.OK)
             return;
 
+        var tempCopy = Path.Combine(Path.GetTempPath(), $"dienstplan-events-{Guid.NewGuid():N}{Path.GetExtension(sourcePath)}");
         try
         {
-            var result = importer.Import(dialog.FileName);
+            using (var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var target = File.Create(tempCopy))
+                source.CopyTo(target);
+
+            var result = importer.Import(tempCopy);
+            importer.SetSourcePath(sourcePath);
+
+            if (result.FieldConflicts.Count > 0)
+            {
+                var known = _database.LoadSpecialEvents();
+                var rows = result.FieldConflicts.Select(c =>
+                {
+                    var item = known.FirstOrDefault(k => k.SourceKey == c.SourceKey && k.PresentationIndex == c.PresentationIndex);
+                    var label = item is null ? c.SourceKey : $"{item.Date:dd.MM.yyyy} {item.Kind}";
+                    return (c, label);
+                });
+                var conflictWindow = new EventConflictWindow(rows) { Owner = this };
+                if (conflictWindow.ShowDialog() == true)
+                    importer.ApplyNewSourceValues(conflictWindow.AcceptedNewValues);
+            }
+
             LoadMonth();
-            MessageBox.Show(
-                $"{result.ImportedCount} Veranstaltungen importiert.{(result.ConflictCount > 0 ? $" {result.ConflictCount} Konflikte prüfen." : "")}",
-                "Sonderveranstaltungen",
-                MessageBoxButton.OK,
-                result.ConflictCount > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+            if (interactive)
+                MessageBox.Show(
+                    $"{result.ImportedCount} Veranstaltungen importiert.",
+                    "Sonderveranstaltungen",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
             MessageBox.Show(ex.Message, "Sonderveranstaltungen", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            if (File.Exists(tempCopy))
+                File.Delete(tempCopy);
         }
     }
 

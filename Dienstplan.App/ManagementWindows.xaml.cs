@@ -452,3 +452,92 @@ public sealed class SpecialEventWindow : Window
         DialogResult = true;
     }
 }
+
+public sealed class EventConflictRow : INotifyPropertyChanged
+{
+    private bool _takeNew;
+
+    public EventConflictRow(SpecialEventFieldConflict conflict, string label)
+    {
+        Conflict = conflict;
+        Label = label;
+    }
+
+    public SpecialEventFieldConflict Conflict { get; }
+    public string Label { get; }
+    public bool TakeNew
+    {
+        get => _takeNew;
+        set
+        {
+            _takeNew = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TakeNew)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+public sealed class EventConflictWindow : Window
+{
+    private readonly ObservableCollection<EventConflictRow> _rows;
+
+    public IReadOnlyList<SpecialEventFieldConflict> AcceptedNewValues =>
+        _rows.Where(r => r.TakeNew).Select(r => r.Conflict).ToList();
+
+    public EventConflictWindow(IEnumerable<(SpecialEventFieldConflict Conflict, string Label)> conflicts)
+    {
+        Title = "Importkonflikte";
+        Width = 820;
+        Height = 480;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+        _rows = new ObservableCollection<EventConflictRow>(
+            conflicts.Select(c => new EventConflictRow(c.Conflict, c.Label)));
+
+        var grid = new DataGrid
+        {
+            ItemsSource = _rows,
+            AutoGenerateColumns = false,
+            CanUserAddRows = false,
+            HeadersVisibility = DataGridHeadersVisibility.Column
+        };
+        grid.Columns.Add(new DataGridTextColumn { Header = "Veranstaltung", Binding = new System.Windows.Data.Binding("Label"), IsReadOnly = true, Width = new DataGridLength(1.4, DataGridLengthUnitType.Star) });
+        grid.Columns.Add(new DataGridTextColumn { Header = "Feld", Binding = new System.Windows.Data.Binding("Conflict.FieldName"), IsReadOnly = true });
+        grid.Columns.Add(new DataGridTextColumn { Header = "Ursprünglicher Import", Binding = new System.Windows.Data.Binding("Conflict.OriginalImportValue"), IsReadOnly = true, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        grid.Columns.Add(new DataGridTextColumn { Header = "Manueller Wert", Binding = new System.Windows.Data.Binding("Conflict.ManualValue"), IsReadOnly = true, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        grid.Columns.Add(new DataGridTextColumn { Header = "Neuer Quellwert", Binding = new System.Windows.Data.Binding("Conflict.NewSourceValue"), IsReadOnly = true, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        grid.Columns.Add(new DataGridCheckBoxColumn { Header = "Neuen Wert übernehmen", Binding = new System.Windows.Data.Binding("TakeNew") { Mode = System.Windows.Data.BindingMode.TwoWay } });
+
+        var takeAll = new Button { Content = "Alle neuen Werte übernehmen", Margin = new Thickness(0, 0, 8, 0) };
+        takeAll.Click += (_, _) => SetAll(true);
+        var keepAll = new Button { Content = "Alle manuellen Korrekturen behalten", Margin = new Thickness(0, 0, 8, 0) };
+        keepAll.Click += (_, _) => SetAll(false);
+        var apply = new Button { Content = "Auswahl anwenden", IsDefault = true, Style = (Style)FindResource("AccentButton") };
+        apply.Click += (_, _) => DialogResult = true;
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+        buttons.Children.Add(takeAll);
+        buttons.Children.Add(keepAll);
+        buttons.Children.Add(apply);
+
+        var layout = new DockPanel { Margin = new Thickness(24, 20, 24, 20) };
+        var header = DialogStyle.Header("Importkonflikte", "Die Quelle hat sich bei manuell korrigierten Feldern geändert. Standard: manuelle Korrektur behalten.");
+        DockPanel.SetDock(header, Dock.Top);
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        layout.Children.Add(header);
+        layout.Children.Add(buttons);
+        layout.Children.Add(grid);
+        Content = layout;
+    }
+
+    private void SetAll(bool takeNew)
+    {
+        foreach (var row in _rows)
+            row.TakeNew = takeNew;
+    }
+}

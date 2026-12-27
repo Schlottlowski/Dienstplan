@@ -8,6 +8,11 @@ Die technische Umsetzung erfolgt schrittweise in priorisierter Reihenfolge.
 
 ## 1. Sonderveranstaltungen importieren
 
+Stand 27.12.2026: Import, Parser, Quellpfad, Auto-Import beim Start, Konflikt-Sammeldialog
+und Lesen bei geöffneter Excel sind umgesetzt. Offen: Dialog für fehlende/unklare
+Uhrzeiten und Datumskorrekturen, Vorbereitungshinweise in leeren Zellen,
+Beenden-Warnung mit „Trotzdem beenden“.
+
 - Excel-Datei mit ClosedXML direkt einlesen; Excel nicht automatisieren.
 - Spalten A bis I und den Quellpfad verwalten.
 - Datumsausdruecke, Zeilenumbrueche, Wochentagskuerzel und Datumsbereiche verarbeiten.

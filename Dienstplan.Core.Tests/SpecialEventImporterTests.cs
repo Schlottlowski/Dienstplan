@@ -5,6 +5,56 @@ namespace Dienstplan.Core.Tests;
 public class SpecialEventImporterTests
 {
     [Fact]
+    public void ChangedSourceKeepsManualValueUntilConflictIsResolved()
+    {
+        var databasePath = Path.Combine(Path.GetTempPath(), $"dienstplan-conflict-{Guid.NewGuid():N}.sqlite");
+        var workbookPath = Path.Combine(Path.GetTempPath(), $"dienstplan-conflict-{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            using var database = new AppDatabase(databasePath);
+            var importer = new SpecialEventImporter(database);
+            WriteSource(workbookPath, "Premiere");
+            importer.Import(workbookPath);
+
+            var imported = Assert.Single(database.LoadSpecialEvents());
+            imported.Kind = "Eigene Art";
+            imported.ManualFieldsJson = "[\"Kind\"]";
+            database.SaveSpecialEvent(imported);
+
+            var unchanged = importer.Import(workbookPath);
+            Assert.Empty(unchanged.FieldConflicts);
+
+            WriteSource(workbookPath, "Neue Art");
+            var result = importer.Import(workbookPath);
+            var conflict = Assert.Single(result.FieldConflicts);
+            Assert.Equal("Premiere", conflict.OriginalImportValue);
+            Assert.Equal("Eigene Art", conflict.ManualValue);
+            Assert.Equal("Neue Art", conflict.NewSourceValue);
+            Assert.Equal("Eigene Art", Assert.Single(database.LoadSpecialEvents()).Kind);
+
+            importer.ApplyNewSourceValues(result.FieldConflicts);
+            var resolved = Assert.Single(database.LoadSpecialEvents());
+            Assert.Equal("Neue Art", resolved.Kind);
+            Assert.Equal("[]", resolved.ManualFieldsJson);
+        }
+        finally
+        {
+            foreach (var path in new[] { databasePath, databasePath + "-wal", databasePath + "-shm", workbookPath })
+                if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    private static void WriteSource(string path, string kind)
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Veranstaltungen");
+        sheet.Cell("A1").Value = "Sa 12.12.2026";
+        sheet.Cell("B1").Value = "18:30";
+        sheet.Cell("C1").Value = kind;
+        workbook.SaveAs(path);
+    }
+
+    [Fact]
     public void ParsesDateRangesAndTwoTimes()
     {
         using var workbook = new XLWorkbook();

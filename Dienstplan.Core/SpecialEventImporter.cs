@@ -104,6 +104,50 @@ public sealed class SpecialEventImporter
         return new SpecialEventImportResult(events.Count, conflicts.Count, conflicts, fieldConflicts);
     }
 
+    // "Manuelle Korrektur behalten" erfordert keine Aktion: Import überschreibt manuelle Felder nie.
+    public void ApplyNewSourceValues(IEnumerable<SpecialEventFieldConflict> conflicts)
+    {
+        foreach (var group in conflicts.GroupBy(c => (c.SourceKey, c.PresentationIndex)))
+        {
+            var eventItem = _database.LoadSpecialEvents().FirstOrDefault(e =>
+                e.SourceKey == group.Key.SourceKey && e.PresentationIndex == group.Key.PresentationIndex);
+            if (eventItem == null)
+                continue;
+
+            var manualFields = ParseManualFields(eventItem);
+            foreach (var conflict in group)
+            {
+                SetFieldValue(eventItem, conflict.FieldName, conflict.NewSourceValue);
+                manualFields.Remove(conflict.FieldName);
+                if (conflict.FieldName == "StartTime")
+                    eventItem.StartTimeIsManual = false;
+            }
+            eventItem.ManualFieldsJson = JsonSerializer.Serialize(manualFields);
+            _database.SaveSpecialEvent(eventItem);
+        }
+    }
+
+    private static void SetFieldValue(SpecialEvent eventItem, string field, string value)
+    {
+        switch (field)
+        {
+            case "StartTime":
+                var parsed = TimeSpan.TryParseExact(value, @"hh\:mm", null, out var time)
+                    ? time
+                    : (TimeSpan?)null;
+                eventItem.StartTime = parsed;
+                eventItem.ImportedStartTime = parsed;
+                break;
+            case "Kind": eventItem.Kind = value; break;
+            case "Cinema": eventItem.Cinema = value; break;
+            case "Film35": eventItem.Film35 = value; break;
+            case "Price": eventItem.Price = value; break;
+            case "Visitors": eventItem.Visitors = value; break;
+            case "Contact": eventItem.Contact = value; break;
+            case "Remarks": eventItem.Remarks = value; break;
+        }
+    }
+
     private static string CreateImportedSnapshot(SpecialEvent eventItem)
     {
         var snapshot = new Dictionary<string, string>
