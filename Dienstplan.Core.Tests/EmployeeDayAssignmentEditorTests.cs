@@ -83,21 +83,26 @@ public class EmployeeDayAssignmentEditorTests
     }
 
     [Fact]
-    public void MonthPresetFillsWeekdaysWithoutOverwritingExistingEntries()
+    public void MonthPresetAlternatesWeeklyAndKeepsVacationAndBlockers()
     {
         var existing = new[]
         {
             new EmployeeDayAssignment(new DateOnly(2026, 12, 2), "MA002", null, AssignmentKind.Vacation),
+            new EmployeeDayAssignment(new DateOnly(2026, 12, 9), "MA001", ShiftType.Shift1, AssignmentKind.Blocked),
             new EmployeeDayAssignment(new DateOnly(2026, 12, 3), "MA003", ShiftType.Shift1, AssignmentKind.Work)
         };
 
         var created = EmployeeDayAssignmentEditor.CreateMonthPreset(existing, 2026, 12, "MA001", "MA002");
 
         Assert.All(created, a => Assert.False(a.Date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday));
-        Assert.Equal(23 * 2 - 2, created.Count);
+        Assert.Equal(23 * 2 - 3, created.Count);
+        Assert.Contains(created, a => a.Date.Day == 1 && a.EmployeeId == "MA001" && a.Shift == ShiftType.Shift1);
+        Assert.Contains(created, a => a.Date.Day == 7 && a.EmployeeId == "MA001" && a.Shift == ShiftType.Shift2);
+        Assert.Contains(created, a => a.Date.Day == 7 && a.EmployeeId == "MA002" && a.Shift == ShiftType.Shift1);
+        Assert.Contains(created, a => a.Date.Day == 14 && a.EmployeeId == "MA001" && a.Shift == ShiftType.Shift1);
         Assert.DoesNotContain(created, a => a.Date.Day == 2 && a.EmployeeId == "MA002");
+        Assert.DoesNotContain(created, a => a.Date.Day == 9 && a.EmployeeId == "MA001");
         Assert.DoesNotContain(created, a => a.Date.Day == 3 && a.Shift == ShiftType.Shift1);
-        Assert.Contains(created, a => a.Date.Day == 3 && a.EmployeeId == "MA002" && a.Shift == ShiftType.Shift2);
     }
 
     [Fact]

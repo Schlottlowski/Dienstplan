@@ -66,8 +66,9 @@ public static class EmployeeDayAssignmentEditor
             !(assignment.Date == source.Date && assignment.EmployeeId == source.EmployeeId));
     }
 
-    // Schicht 1 = employee1, Schicht 2 = employee2 für alle Mo–Fr des Monats. Bestehende Einträge
-    // der beiden Mitarbeiter sowie bereits belegte Schichten werden nicht überschrieben.
+    // Wochenweise abwechselnd: in geraden Wochen (ab der ersten Mo–Fr-Woche des Monats) hat
+    // employee1 Schicht 1 und employee2 Schicht 2, in ungeraden Wochen getauscht. Bestehende
+    // Einträge der beiden (Urlaub, Krank, Blocker, Schichten) und belegte Schichten bleiben erhalten.
     public static IReadOnlyList<EmployeeDayAssignment> CreateMonthPreset(
         IEnumerable<EmployeeDayAssignment> assignments,
         int year,
@@ -77,17 +78,20 @@ public static class EmployeeDayAssignmentEditor
     {
         var existing = assignments.ToArray();
         var created = new List<EmployeeDayAssignment>();
+        var firstDay = new DateOnly(year, month, 1);
+        var weekStart = firstDay.AddDays(-(((int)firstDay.DayOfWeek + 6) % 7));
         for (var day = 1; day <= DateTime.DaysInMonth(year, month); day++)
         {
             var date = new DateOnly(year, month, day);
             if (IsWeekend(date))
                 continue;
 
+            var swapped = (date.DayNumber - weekStart.DayNumber) / 7 % 2 == 1;
             var sameDay = existing.Where(assignment => assignment.Date == date).ToArray();
             foreach (var (employeeId, shift) in new[]
                      {
-                         (employee1Id, ShiftType.Shift1),
-                         (employee2Id, ShiftType.Shift2)
+                         (employee1Id, swapped ? ShiftType.Shift2 : ShiftType.Shift1),
+                         (employee2Id, swapped ? ShiftType.Shift1 : ShiftType.Shift2)
                      })
             {
                 var occupied = sameDay.Any(assignment =>
