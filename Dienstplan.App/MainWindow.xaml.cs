@@ -925,18 +925,21 @@ public partial class MainWindow : Window
 
     private void ExportExcel_Click(object sender, RoutedEventArgs e)
     {
+        var periodDialog = new ExportPeriodWindow(DateOnly.FromDateTime(DateTime.Today)) { Owner = this };
+        if (periodDialog.ShowDialog() != true || periodDialog.Result is not { } period)
+            return;
+
         var dialog = new SaveFileDialog
         {
             Title = "Dienstplan als Excel exportieren",
             Filter = "Excel-Arbeitsmappe|*.xlsx",
-            FileName = $"Dienstplan_{_month:yyyy_MM}.xlsx"
+            FileName = $"Dienstplan_{period.From:yyyy_MM}-{period.To:yyyy_MM}.xlsx"
         };
         if (dialog.ShowDialog() != true)
             return;
 
         try
         {
-            var to = new DateOnly(_month.Year, _month.Month, DateTime.DaysInMonth(_month.Year, _month.Month));
             var template = Path.Combine(AppContext.BaseDirectory, "Dienstplan_Template_Makros_Repariert.xlsm");
             if (!File.Exists(template))
             {
@@ -945,8 +948,8 @@ public partial class MainWindow : Window
                     "Dienstplan_Template_Makros_Repariert.xlsm");
             }
             var result = new ExcelExporter(_database).Export(
-                _month,
-                to,
+                period.From,
+                period.To,
                 dialog.FileName,
                 File.Exists(template) ? template : null);
             MessageBox.Show(

@@ -56,6 +56,20 @@ automatisch mit dem Programm ausgegeben.
 Mitarbeitende, Ferien, Schulkinowochen und Einstellungen werden übernommen;
 bereits eingetragene Schichten werden nicht importiert.
 
+## Excel-Export
+
+„Excel-Export“ fragt zuerst den Zeitraum ab: Standard (aktueller + Folgemonat),
+ganzes Jahr oder benutzerdefiniert (ganze Monate, höchstens 12, da je Monatsname
+ein Blatt der Vorlage verwendet wird). Pro Monatsblatt: Tages- und Monatssummen je
+Mitarbeitenden (inkl. Urlaub/Krank je 8 h), „Tag gearbeitet“ getrennt von den
+Gutschriften, Gesamtsummen, Hinweise je Tag (Sonderveranstaltungen, Übergabe,
+Vorbereitung, manuelle Schichtzeiten) und eine Liste der Sonderveranstaltungen.
+
+PDF-Export (Prüfung, nicht umgesetzt): Er ist optional. Machbar wäre ein Druck
+aus Excel/Outlook-Umfeld (Office „Als PDF speichern“) oder eine eigene
+PDF-Bibliothek (Lizenz prüfen, z. B. QuestPDF). Empfehlung: erst nach Abschluss
+des Excel-/Outlook-Workflows entscheiden.
+
 Die Dienstplanansicht startet standardmäßig in der Schichtansicht. Über
 „Zur Mitarbeitenden-Matrix“ lässt sich zur Matrix wechseln; die Auswahl der
 Ansicht bleibt gespeichert.

@@ -40,6 +40,9 @@ public sealed class ExcelExporter
 
         var fromMonth = new DateOnly(from.Year, from.Month, 1);
         var toMonth = new DateOnly(to.Year, to.Month, 1);
+        var monthSpan = ((toMonth.Year - fromMonth.Year) * 12) + toMonth.Month - fromMonth.Month + 1;
+        if (monthSpan > ExportPeriod.MaxMonths)
+            throw new ArgumentException($"Der Exportzeitraum darf höchstens {ExportPeriod.MaxMonths} Monate umfassen.");
         var workbook = CreateWorkbook(templatePath);
 
         try
@@ -61,14 +64,19 @@ public sealed class ExcelExporter
                 .Where(assignment => assignment.EmployeeId is not null &&
                                      employeeIds.Contains(assignment.EmployeeId))
                 .ToArray();
-            var shiftAssignments = _database.LoadShifts(fromMonth, toMonth.AddMonths(1).AddDays(-1))
+            var rangeEnd = toMonth.AddMonths(1).AddDays(-1);
+            var allShifts = _database.LoadShifts(fromMonth, rangeEnd.AddDays(1));
+            var shiftAssignments = allShifts
                 .Where(assignment => assignment.EmployeeId is not null &&
                                      employeeIds.Contains(assignment.EmployeeId))
                 .ToArray();
+            var shiftLookup = allShifts
+                .GroupBy(shift => (shift.Date, shift.Shift))
+                .ToDictionary(group => group.Key, group => group.First());
+            var events = _database.LoadSpecialEvents(fromMonth, rangeEnd.AddDays(1));
             var settings = _database.LoadSettings();
             var schoolCinemaPeriods = _database.LoadSchoolCinemaPeriods();
             var engine = new ShiftPlanEngine(settings, schoolCinemaPeriods);
-            var calculator = new HoursCalculator(settings);
 
             for (var month = fromMonth; month <= toMonth; month = month.AddMonths(1))
             {
@@ -79,8 +87,9 @@ public sealed class ExcelExporter
                     employees,
                     employeeAssignments,
                     shiftAssignments,
+                    shiftLookup,
+                    events,
                     engine,
-                    calculator,
                     settings);
             }
 
@@ -148,11 +157,27 @@ public sealed class ExcelExporter
         IReadOnlyList<Employee> employees,
         IReadOnlyList<EmployeeDayAssignment> employeeAssignments,
         IReadOnlyList<ShiftAssignment> shiftAssignments,
+        IReadOnlyDictionary<(DateOnly Date, ShiftType Shift), ShiftAssignment> shiftLookup,
+        IReadOnlyList<SpecialEvent> events,
         ShiftPlanEngine engine,
-        HoursCalculator calculator,
         DienstplanSettings settings)
     {
         sheet.Cell("A1").Value = $"Dienstplan {MonthNames[month.Month - 1]} {month.Year}";
+        sheet.Cell(2, 41).Value = "Tag ges.";
+        sheet.Cell(2, 42).Value = "Tag gearbeitet";
+        sheet.Cell(2, 43).Value = "Hinweise";
+
+        ShiftAssignment GetShift(DateOnly date, ShiftType shift)
+            => shiftLookup.TryGetValue((date, shift), out var found)
+                ? found
+                : new ShiftAssignment { Date = date, Shift = shift };
+
+        ResolvedShift ResolveShift(DateOnly date, ShiftAssignment shift)
+            => engine.Resolve(
+                date,
+                shift.Shift,
+                shift,
+                shift.Shift == ShiftType.Shift2 ? GetShift(date, ShiftType.Shift1) : shift);
 
         for (var employeeIndex = 0; employeeIndex < NameColumns.Length; employeeIndex++)
         {
@@ -170,10 +195,7 @@ public sealed class ExcelExporter
         var monthEnd = new DateOnly(month.Year, month.Month,
             DateTime.DaysInMonth(month.Year, month.Month));
 
-        decimal monthWorkedTotal = 0m;
-        decimal monthVacationTotal = 0m;
-        decimal monthSickTotal = 0m;
-        var perEmployee = new List<(Employee Employee, decimal Worked, decimal Vacation, decimal Sick, decimal Total)>();
+        var totals = employees.ToDictionary(e => e.Id, _ => new decimal[3], StringComparer.Ordinal);
 
         for (var day = month; day <= monthEnd; day = day.AddDays(1))
         {
@@ -186,21 +208,6 @@ public sealed class ExcelExporter
             decimal dayWorked = 0m;
             decimal dayVacation = 0m;
             decimal daySick = 0m;
-
-            var resolvedShifts = shiftsForDay
-                .Select(shift => engine.Resolve(
-                    day,
-                    shift.Shift,
-                    shift,
-                    shift.Shift == ShiftType.Shift2
-                        ? shiftsForDay.FirstOrDefault(s => s.Shift == ShiftType.Shift1)
-                        : shift))
-                .ToArray();
-
-            var daily = calculator.CalculateDay(day, shiftsForDay, resolvedShifts);
-            dayWorked = daily.WorkedHours;
-            dayVacation = daily.VacationHours;
-            daySick = daily.SickHours;
 
             for (var employeeIndex = 0; employeeIndex < NameColumns.Length; employeeIndex++)
             {
@@ -233,87 +240,52 @@ public sealed class ExcelExporter
                         .ToArray();
 
                     foreach (var shift in employeeShiftAssignments)
-                    {
-                        var resolved = engine.Resolve(
-                            day,
-                            shift.Shift,
-                            shift,
-                            shift.Shift == ShiftType.Shift2
-                                ? shiftsForDay.FirstOrDefault(s => s.Shift == ShiftType.Shift1)
-                                : shift);
-                        employeeHours += engine.CalculateWorkedHours(resolved);
-                    }
+                        employeeHours += engine.CalculateWorkedHours(ResolveShift(day, shift));
 
                     if (employeeShiftAssignments.Length > 0)
                     {
-                        var assignedShift = employeeShiftAssignments[0];
-                        var resolved = engine.Resolve(
-                            day,
-                            assignedShift.Shift,
-                            assignedShift,
-                            assignedShift.Shift == ShiftType.Shift2
-                                ? shiftsForDay.FirstOrDefault(s => s.Shift == ShiftType.Shift1)
-                                : assignedShift);
+                        var resolved = ResolveShift(day, employeeShiftAssignments[0]);
                         sheet.Cell(dayRow, nameColumn).Value = resolved.Start;
                         sheet.Cell(dayRow, nameColumn + 1).Value = resolved.End;
                         sheet.Cell(dayRow, nameColumn).Style.DateFormat.Format = "hh:mm";
                         sheet.Cell(dayRow, nameColumn + 1).Style.DateFormat.Format = "hh:mm";
                     }
+                    totals[employee.Id][0] += employeeHours;
+                    dayWorked += employeeHours;
                 }
                 else if (vacationAssignment != null)
                 {
                     sheet.Cell(dayRow, nameColumn).Value = "Urlaub";
                     employeeHours = settings.VacationHours;
+                    totals[employee.Id][1] += employeeHours;
+                    dayVacation += employeeHours;
                 }
                 else if (sickAssignment != null)
                 {
                     sheet.Cell(dayRow, nameColumn).Value = "Krank";
                     employeeHours = settings.SickHours;
+                    totals[employee.Id][2] += employeeHours;
+                    daySick += employeeHours;
                 }
 
                 sheet.Cell(dayRow, hoursColumn).Value = employeeHours;
             }
 
             sheet.Cell(dayRow, 41).Value = dayWorked + dayVacation + daySick;
-            monthWorkedTotal += dayWorked;
-            monthVacationTotal += dayVacation;
-            monthSickTotal += daySick;
+            sheet.Cell(dayRow, 42).Value = dayWorked;
+            sheet.Cell(dayRow, 43).Value = BuildDayHints(day, events, GetShift, engine);
         }
 
-        foreach (var employee in employees)
-        {
-            decimal worked = 0m;
-            decimal vacation = 0m;
-            decimal sick = 0m;
-
-            for (var day = month; day <= monthEnd; day = day.AddDays(1))
-            {
-                var assignmentsForDay = employeeAssignments
-                    .Where(a => a.Date == day && a.EmployeeId == employee.Id)
-                    .ToArray();
-                if (assignmentsForDay.Any(a => a.Kind == AssignmentKind.Vacation))
-                    vacation += settings.VacationHours;
-                if (assignmentsForDay.Any(a => a.Kind == AssignmentKind.Sick))
-                    sick += settings.SickHours;
-
-                foreach (var shift in shiftAssignments.Where(s =>
-                             s.Date == day &&
-                             s.EmployeeId == employee.Id &&
-                             s.Kind == AssignmentKind.Work))
-                {
-                    var resolved = engine.Resolve(
-                        day,
-                        shift.Shift,
-                        shift,
-                        shift.Shift == ShiftType.Shift2
-                            ? shiftAssignments.FirstOrDefault(s => s.Date == day && s.Shift == ShiftType.Shift1)
-                            : shift);
-                    worked += engine.CalculateWorkedHours(resolved);
-                }
-            }
-
-            perEmployee.Add((employee, worked, vacation, sick, worked + vacation + sick));
-        }
+        var monthWorkedTotal = totals.Values.Sum(t => t[0]);
+        var monthVacationTotal = totals.Values.Sum(t => t[1]);
+        var monthSickTotal = totals.Values.Sum(t => t[2]);
+        var perEmployee = employees
+            .Select(e => (Employee: e,
+                Worked: totals[e.Id][0],
+                Vacation: totals[e.Id][1],
+                Sick: totals[e.Id][2],
+                Total: totals[e.Id].Sum()))
+            .ToList();
 
         for (var employeeIndex = 0; employeeIndex < NameColumns.Length; employeeIndex++)
         {
@@ -325,6 +297,7 @@ public sealed class ExcelExporter
         }
 
         sheet.Cell(34, 41).Value = monthWorkedTotal + monthVacationTotal + monthSickTotal;
+        sheet.Cell(34, 42).Value = monthWorkedTotal;
 
         sheet.Cell(35, 43).Value = "Gesamt tatsächlich gearbeitet";
         sheet.Cell(35, 44).Value = monthWorkedTotal;
@@ -354,5 +327,58 @@ public sealed class ExcelExporter
         sheet.Cell(row, 3).Value = monthWorkedTotal;
         sheet.Cell(row, 4).Value = monthVacationTotal;
         sheet.Cell(row, 5).Value = monthSickTotal;
+
+        row += 2;
+        sheet.Cell(row, 1).Value = "Sonderveranstaltungen";
+        row++;
+        foreach (var item in events
+                     .Where(e => e.Date >= month && e.Date <= monthEnd)
+                     .OrderBy(e => e.Date)
+                     .ThenBy(e => e.StartTime))
+        {
+            sheet.Cell(row, 1).Value = item.Date.ToDateTime(TimeOnly.MinValue);
+            sheet.Cell(row, 1).Style.DateFormat.Format = "dd.MM.yyyy";
+            sheet.Cell(row, 2).Value = item.StartTime is { } time ? time.ToString(@"hh\:mm") : "Uhrzeit fehlt";
+            sheet.Cell(row, 3).Value = item.Kind;
+            sheet.Cell(row, 4).Value = item.Cinema;
+            sheet.Cell(row, 5).Value = item.Remarks;
+            row++;
+        }
+    }
+
+    private static string BuildDayHints(
+        DateOnly day,
+        IReadOnlyList<SpecialEvent> events,
+        Func<DateOnly, ShiftType, ShiftAssignment> getShift,
+        ShiftPlanEngine engine)
+    {
+        var parts = new List<string>();
+        foreach (var source in new[] { day, day.AddDays(1) })
+        {
+            foreach (var item in events.Where(e => e.Date == source))
+            {
+                var shift1 = getShift(source, ShiftType.Shift1);
+                var shift2 = getShift(source, ShiftType.Shift2);
+                if (source == day)
+                {
+                    parts.Add(item.StartTime is { } start
+                        ? $"{item.Kind} · {item.Cinema} · {start:h\\:mm}"
+                        : $"{item.Kind} · {item.Cinema} · Uhrzeit fehlt");
+                    if (!string.IsNullOrWhiteSpace(item.Remarks))
+                        parts.Add(item.Remarks);
+                }
+
+                parts.AddRange(EventShiftHints.Build(engine, item, shift1, shift2)
+                    .Where(h => h.Date == day && h.Kind != ShiftHintKind.Event)
+                    .Select(h => $"S{(h.Shift == ShiftType.Shift1 ? 1 : 2)}: {h.Text}"));
+            }
+        }
+
+        if (getShift(day, ShiftType.Shift1) is { StartIsManual: true } or { EndIsManual: true })
+            parts.Add("Schicht 1 manuell");
+        if (getShift(day, ShiftType.Shift2) is { StartIsManual: true } or { EndIsManual: true })
+            parts.Add("Schicht 2 manuell");
+
+        return string.Join(" | ", parts.Distinct());
     }
 }

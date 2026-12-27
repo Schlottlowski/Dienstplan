@@ -453,6 +453,102 @@ public sealed class SpecialEventWindow : Window
     }
 }
 
+public sealed class ExportPeriodWindow : Window
+{
+    private readonly RadioButton _default = new() { IsChecked = true, Margin = new Thickness(0, 4, 0, 4) };
+    private readonly RadioButton _year = new() { Margin = new Thickness(0, 4, 0, 4) };
+    private readonly RadioButton _custom = new() { Margin = new Thickness(0, 4, 0, 4) };
+    private readonly TextBox _yearBox = new();
+    private readonly DatePicker _from = new();
+    private readonly DatePicker _to = new();
+
+    public ExportPeriod? Result { get; private set; }
+
+    public ExportPeriodWindow(DateOnly today)
+    {
+        Title = "Export Zeitraum ändern";
+        Width = 480;
+        SizeToContent = SizeToContent.Height;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+
+        var standard = ExportPeriod.Default(today);
+        _default.Content = $"Standard: {standard.From:MMMM yyyy} und {standard.To:MMMM yyyy}";
+        _year.Content = "Ganzes Jahr";
+        _custom.Content = "Benutzerdefiniert (ganze Monate, höchstens 12)";
+        _yearBox.Text = today.Year.ToString();
+        _from.SelectedDate = standard.From.ToDateTime(TimeOnly.MinValue);
+        _to.SelectedDate = standard.To.ToDateTime(TimeOnly.MinValue);
+
+        var fields = new StackPanel();
+        fields.Children.Add(_default);
+        fields.Children.Add(_year);
+        fields.Children.Add(Labeled("Jahr", _yearBox));
+        fields.Children.Add(_custom);
+        fields.Children.Add(Labeled("Von", _from));
+        fields.Children.Add(Labeled("Bis", _to));
+
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 16, 0, 0)
+        };
+        var cancel = new Button { Content = "Abbrechen", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
+        var ok = new Button { Content = "Weiter", IsDefault = true, Style = (Style)FindResource("AccentButton") };
+        ok.Click += Ok_Click;
+        buttons.Children.Add(cancel);
+        buttons.Children.Add(ok);
+
+        var panel = new StackPanel { Margin = new Thickness(24, 20, 24, 20) };
+        panel.Children.Add(DialogStyle.Header("Export Zeitraum", "Zeitraum für den Excel-Export wählen"));
+        panel.Children.Add(new Border { Style = (Style)FindResource("Card"), Child = fields });
+        panel.Children.Add(buttons);
+        Content = panel;
+    }
+
+    private static StackPanel Labeled(string label, Control control)
+    {
+        var panel = new StackPanel { Margin = new Thickness(24, 0, 0, 4) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = label,
+            Style = (Style)Application.Current.FindResource("Caption"),
+            Margin = new Thickness(0, 4, 0, 4)
+        });
+        panel.Children.Add(control);
+        return panel;
+    }
+
+    private void Ok_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_year.IsChecked == true)
+            {
+                if (!int.TryParse(_yearBox.Text.Trim(), out var year) || year < 2000 || year > 2100)
+                    throw new ArgumentException("Bitte ein gültiges Jahr eingeben.");
+                Result = ExportPeriod.FullYear(year);
+            }
+            else if (_custom.IsChecked == true)
+            {
+                if (_from.SelectedDate is not { } from || _to.SelectedDate is not { } to)
+                    throw new ArgumentException("Bitte Start- und Enddatum wählen.");
+                Result = ExportPeriod.Custom(DateOnly.FromDateTime(from), DateOnly.FromDateTime(to));
+            }
+            else
+            {
+                Result = ExportPeriod.Default(DateOnly.FromDateTime(DateTime.Today));
+            }
+            DialogResult = true;
+        }
+        catch (ArgumentException ex)
+        {
+            MessageBox.Show(ex.Message, "Export Zeitraum", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+}
+
 public sealed class EventConflictRow : INotifyPropertyChanged
 {
     private bool _takeNew;
