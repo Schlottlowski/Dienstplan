@@ -425,6 +425,8 @@ public partial class MainWindow : Window
         var headerStyle = new Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader), (Style)FindResource(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader)));
         headerStyle.Setters.Add(new Setter(Control.BorderBrushProperty, FindResource("BorderBrush")));
         headerStyle.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0, 0, 1, 1)));
+                // Zeilen haben links einen 3px-Rand (Markierung); Header entsprechend versetzen.
+                headerStyle.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(3, 0, -3, 0)));
         ScheduleGrid.ColumnHeaderStyle = headerStyle;
         foreach (var employee in _employees)
         {
