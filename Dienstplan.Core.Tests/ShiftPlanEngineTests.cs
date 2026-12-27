@@ -227,4 +227,26 @@ public class ShiftPlanEngineTests
             warning.Shift == ShiftType.Shift1 &&
             warning.Message.Contains("Zeitabweichung"));
     }
+
+    [Fact]
+    public void ShiftTimeDeviationIsInfoWhileStructuralProblemsAreWarnings()
+    {
+        var engine = new ShiftPlanEngine(new DienstplanSettings { WarningThresholdMinutes = 30 });
+        var date = new DateOnly(2027, 1, 7);
+        var shift1 = new ShiftAssignment
+        {
+            Date = date,
+            Shift = ShiftType.Shift1,
+            ManualStart = new TimeSpan(13, 31, 0),
+            StartIsManual = true
+        };
+        var shift2 = new ShiftAssignment { Date = date, Shift = ShiftType.Shift2 };
+
+        var warnings = engine.GetRuleWarnings(
+            date, shift1, shift2, new[] { new SpecialEvent { Date = date, StartTime = null } });
+
+        Assert.Equal(RuleSeverity.Info, Assert.Single(warnings, w => w.Message.Contains("Zeitabweichung")).Severity);
+        Assert.Equal(RuleSeverity.Warning, Assert.Single(warnings, w => w.Message.Contains("Fehlende Uhrzeit")).Severity);
+        Assert.Equal(RuleSeverity.Warning, new RuleWarning(date, null, "neu").Severity);
+    }
 }

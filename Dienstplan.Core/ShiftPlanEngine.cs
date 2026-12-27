@@ -180,7 +180,8 @@ public sealed class ShiftPlanEngine
             result.Add(new RuleWarning(
                 date,
                 shift,
-                $"Zeitabweichung {boundary}: {difference} Minuten über Warngrenze ({_settings.WarningThresholdMinutes} Minuten)"));
+                $"Zeitabweichung {boundary}: {difference} Minuten über Warngrenze ({_settings.WarningThresholdMinutes} Minuten)",
+                RuleSeverity.Info));
         }
     }
 

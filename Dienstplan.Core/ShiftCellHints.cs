@@ -13,6 +13,8 @@ public enum CellHintKind
 /// <summary>Ein Zustand einer Tageszeile; <see cref="Shift"/> ist null bei tagesbezogenen Hinweisen.</summary>
 public sealed record CellHint(CellHintKind Kind, ShiftType? Shift, string Text)
 {
+    public RuleSeverity Severity => Kind == CellHintKind.Warning ? RuleSeverity.Warning : RuleSeverity.Info;
+
     public string Symbol => Kind switch
     {
         CellHintKind.Warning => "⚠",

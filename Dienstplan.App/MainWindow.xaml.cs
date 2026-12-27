@@ -399,6 +399,7 @@ public partial class MainWindow : Window
         table.Columns.Add("__Today", typeof(bool));
         table.Columns.Add("__Events", typeof(bool));
         table.Columns.Add("__Warn", typeof(bool));
+        table.Columns.Add("__Info", typeof(bool));
         table.Columns.Add("__Tip", typeof(string));
         table.Columns.Add("__Log", typeof(string));
         table.Columns.Add("__LogTip", typeof(string));
@@ -421,6 +422,7 @@ public partial class MainWindow : Window
             row["__Today"] = date == DateOnly.FromDateTime(DateTime.Today);
             row["__Events"] = _eventsByDate.ContainsKey(date);
             row["__Warn"] = false;
+            row["__Info"] = false;
             row["__Tip"] = (object?)BuildDateTip(date) ?? DBNull.Value;
             row["__Log"] = _latestChanges.ContainsKey(date) ? CellChangeInfo.Symbol : "";
             row["__LogTip"] = (object?)BuildChangeTip(date) ?? DBNull.Value;
@@ -872,7 +874,8 @@ public partial class MainWindow : Window
                     date,
                     warning.Shift,
                     warning.Message,
-                    $"{date:dd.MM.}: {warning.Message}"));
+                    $"{date:dd.MM.}: {warning.Message}",
+                    warning.Severity));
             }
 
             foreach (var warning in StaffingWarnings.Find(
@@ -891,29 +894,53 @@ public partial class MainWindow : Window
             }
         }
 
-        var warnedDates = _warningRows.Select(item => item.Date).ToHashSet();
+        // Warnungen zuerst; die Sortierung ist stabil und erhält die Datumsreihenfolge.
+        var ordered = _warningRows.OrderByDescending(item => item.Severity).ToList();
+        _warningRows.Clear();
+        foreach (var item in ordered)
+            _warningRows.Add(item);
+
+        var warnedDates = _warningRows.Where(item => item.Severity == RuleSeverity.Warning)
+            .Select(item => item.Date).ToHashSet();
+        var infoDates = _warningRows.Where(item => item.Severity == RuleSeverity.Info)
+            .Select(item => item.Date).ToHashSet();
         foreach (var row in _scheduleRows)
+        {
             row.HasWarning = warnedDates.Contains(row.Date);
+            row.HasInfo = infoDates.Contains(row.Date);
+        }
         if (ScheduleGrid.ItemsSource is DataView view)
         {
             foreach (DataRowView row in view)
             {
-                var warned = DateOnly.TryParseExact(row["__Date"]?.ToString(), "yyyy-MM-dd", out var date) &&
-                             warnedDates.Contains(date);
+                var parsed = DateOnly.TryParseExact(row["__Date"]?.ToString(), "yyyy-MM-dd", out var date);
+                var warned = parsed && warnedDates.Contains(date);
+                var info = parsed && infoDates.Contains(date);
                 if ((bool)row["__Warn"] != warned)
                     row["__Warn"] = warned;
+                if ((bool)row["__Info"] != info)
+                    row["__Info"] = info;
             }
         }
 
+        var warningCount = _warningRows.Count(item => item.Severity == RuleSeverity.Warning);
+        var infoCount = _warningRows.Count - warningCount;
         var count = _warningRows.Count;
         WarningList.ItemsSource = _warningRows;
-        WarningBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        WarningBadgeText.Text = count.ToString();
+        WarningBadge.Visibility = warningCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        WarningBadgeText.Text = warningCount.ToString();
         WarningEmptyState.Visibility = count > 0 ? Visibility.Collapsed : Visibility.Visible;
         WarningPanelSubtitle.Text = count == 0
             ? $"{_month:MMMM yyyy}"
-            : $"{count} {(count == 1 ? "Hinweis" : "Hinweise")} in {_month:MMMM yyyy}";
-        WarningSummaryText.Text = count == 0 ? "Keine Warnungen" : $"⚠ {count} Warnungen";
+            : $"{warningCount} {(warningCount == 1 ? "Warnung" : "Warnungen")}, " +
+              $"{infoCount} {(infoCount == 1 ? "Info" : "Infos")} in {_month:MMMM yyyy}";
+        WarningSummaryText.Text = count == 0
+            ? "Keine Warnungen"
+            : string.Join("   ", new[]
+            {
+                warningCount > 0 ? $"⚠ {warningCount} Warnungen" : "Keine Warnungen",
+                infoCount > 0 ? $"ⓘ {infoCount} Infos" : ""
+            }.Where(text => text.Length > 0));
         UpdateHoursSummary();
     }
 
@@ -1795,6 +1822,19 @@ public sealed class ScheduleRow : INotifyPropertyChanged
     public string ChangeSymbol { get; set; } = "";
     public string? ChangeTip { get; set; }
 
+    public bool HasInfo
+    {
+        get => _hasInfo;
+        set
+        {
+            if (_hasInfo == value)
+                return;
+            _hasInfo = value;
+            OnPropertyChanged();
+        }
+    }
+
+    private bool _hasInfo;
     private bool _hasWarning;
     public bool HasWarning
     {
@@ -1880,7 +1920,8 @@ public sealed record WarningRow(
     DateOnly Date,
     ShiftType? Shift,
     string Message,
-    string DateText);
+    string DateText,
+    RuleSeverity Severity = RuleSeverity.Warning);
 
 internal sealed class NonEmptyStringConverter : IValueConverter
 {

@@ -161,7 +161,7 @@ Die priorisierten weiteren Arbeiten sind in
   Schichten/Matrix, „Mehr"-Menü (Import, Veranstaltungen), Export und Speichern
   inklusive „Ungespeichert"-Anzeige.
 - Raster: Wochenenden und heutiger Tag hervorgehoben, Schicht 1/2, Urlaub und
-  Krank farbig, Veranstaltungsmarker (●) mit Tooltip, Warnmarker (⚠).
+  Krank farbig, Veranstaltungsmarker (●, blau) mit Tooltip, Infomarker (ⓘ, blau), Warnmarker (⚠, orange).
 - Gegenschicht: Nach dem Setzen einer Arbeitsschicht (Früh/Spät, jeder Wochentag) erscheint
   eine Auswahl freier Vollzeitkräfte; ein Klick weist die Gegenschicht zu, „Keine“ bricht ab.
   Nicht angeboten bei belegter Gegenschicht, Urlaub/Krank, Löschen oder bereits am Tag eingetragenen Personen.
@@ -172,3 +172,14 @@ Die priorisierten weiteren Arbeiten sind in
 Schichtbezogene Warnungen stehen in einem Panel rechts, das über den Menüpunkt
 „Warnungen" (mit Anzahl-Badge) ein- und ausgeklappt wird. Ein Klick auf eine
 Warnung springt zum betroffenen Tag im Raster. Das frühere Popup-Fenster entfällt.
+
+**Info vs. Warnung (Severity):** Einträge haben eine Schwere (`RuleSeverity`).
+- **Warnung** (orange ⚠): echte Planungsprobleme, z. B. Unterbesetzung, fehlende
+  Mitarbeiterzuordnung, fehlende Event-Uhrzeit, Event außerhalb der Schichten. Neue
+  Regeln sind standardmäßig Warnungen.
+- **Info** (blau ⓘ): zur Kenntnis, z. B. Schichtzeit-Änderungen (manuelle Abweichung
+  über der Warngrenze); Sonderveranstaltungen (●) und Import-/Zeithinweise sind
+  ebenfalls Infos und blau bzw. neutral dargestellt.
+
+Das Panel listet Warnungen vor Infos; das Badge im Menü zählt nur Warnungen. Tage
+zeigen ⚠ und/oder ⓘ, die Fußzeile fasst beides getrennt zusammen.

@@ -161,7 +161,7 @@
                     <TextBlock Text="Krank" FontSize="12" Foreground="{StaticResource SickInkBrush}"/>
                 </Border>
                 <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center"
-                           Text="● Veranstaltung   ⚠ Warnung   Wochenenden grau hinterlegt"/>
+                           Text="● Veranstaltung   ⓘ Info   ⚠ Warnung   Wochenenden grau hinterlegt"/>
             </WrapPanel>
 
             <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0" ClipToBounds="True">
@@ -203,12 +203,22 @@
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel>
-                                    <TextBlock FontWeight="SemiBold" FontSize="12" Foreground="{StaticResource WarnBrush}">
-                                        <Run Text="⚠ "/><Run Text="{Binding Date, StringFormat='{}{0:ddd, dd.MM.}'}"/>
-                                    </TextBlock>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="Icon" Text="⚠ " FontWeight="SemiBold" FontSize="12"
+                                                   Foreground="{StaticResource WarnBrush}"/>
+                                        <TextBlock x:Name="Title" FontWeight="SemiBold" FontSize="12" Foreground="{StaticResource WarnBrush}"
+                                                   Text="{Binding Date, StringFormat='{}{0:ddd, dd.MM.}'}"/>
+                                    </StackPanel>
                                     <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="13"
                                                Foreground="{StaticResource InkBrush}" Margin="0,4,0,0"/>
                                 </StackPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Severity}" Value="Info">
+                                        <Setter TargetName="Title" Property="Foreground" Value="{StaticResource InfoBrush}"/>
+                                        <Setter TargetName="Icon" Property="Foreground" Value="{StaticResource InfoBrush}"/>
+                                        <Setter TargetName="Icon" Property="Text" Value="ⓘ "/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>

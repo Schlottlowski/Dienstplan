@@ -150,7 +150,15 @@ public sealed record ResolvedShift(
     TimeSpan End,
     bool EndsNextDay);
 
+/// <summary>Info = Änderung zur Kenntnis (z. B. Schichtzeit-Anpassung); Warning = echtes Planungsproblem.</summary>
+public enum RuleSeverity
+{
+    Info,
+    Warning
+}
+
 public sealed record RuleWarning(
     DateOnly Date,
     ShiftType? Shift,
-    string Message);
+    string Message,
+    RuleSeverity Severity = RuleSeverity.Warning);
