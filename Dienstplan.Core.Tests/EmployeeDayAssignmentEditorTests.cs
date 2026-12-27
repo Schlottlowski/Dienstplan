@@ -24,6 +24,44 @@ public class EmployeeDayAssignmentEditorTests
     }
 
     [Fact]
+    public void WeekendComplementIsAddedOnlyForEmptyComplementarySlot()
+    {
+        var employees = new[]
+        {
+            new Employee("MA001", "Nicolai", true, "Vollzeit", 1),
+            new Employee("MA002", "Lotterschmid", true, "Vollzeit", 2)
+        };
+        var saturday = new DateOnly(2026, 12, 12);
+        var source = new EmployeeDayAssignment(saturday, "MA001", ShiftType.Shift1, AssignmentKind.Work);
+
+        var complement = EmployeeDayAssignmentEditor.CreateWeekendComplement(new[] { source }, employees, source);
+
+        Assert.Equal(new EmployeeDayAssignment(saturday, "MA002", ShiftType.Shift2, AssignmentKind.Work), complement);
+
+        var occupied = new[]
+        {
+            source,
+            new EmployeeDayAssignment(saturday, "MA003", ShiftType.Shift2, AssignmentKind.Work)
+        };
+        Assert.Null(EmployeeDayAssignmentEditor.CreateWeekendComplement(occupied, employees, source));
+    }
+
+    [Fact]
+    public void WeekendComplementIsSkippedOnWeekdaysAndForNonWorkEntries()
+    {
+        var employees = new[]
+        {
+            new Employee("MA001", "Nicolai", true, "Vollzeit", 1),
+            new Employee("MA002", "Lotterschmid", true, "Vollzeit", 2)
+        };
+        var monday = new EmployeeDayAssignment(new DateOnly(2026, 12, 7), "MA001", ShiftType.Shift1, AssignmentKind.Work);
+        var sundayVacation = new EmployeeDayAssignment(new DateOnly(2026, 12, 13), "MA001", ShiftType.Shift1, AssignmentKind.Vacation);
+
+        Assert.Null(EmployeeDayAssignmentEditor.CreateWeekendComplement(new[] { monday }, employees, monday));
+        Assert.Null(EmployeeDayAssignmentEditor.CreateWeekendComplement(new[] { sundayVacation }, employees, sundayVacation));
+    }
+
+    [Fact]
     public void CapturingLegacySlotBeforeManualTimeRefreshKeepsPendingEmployee()
     {
         var date = new DateOnly(2026, 12, 7);

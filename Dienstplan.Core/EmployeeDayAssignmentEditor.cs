@@ -19,6 +19,32 @@ public static class EmployeeDayAssignmentEditor
             .ToArray();
     }
 
+    // Gegenschicht: Am Wochenende ergänzt eine Arbeitsschicht die komplementäre Schicht
+    // mit der ersten freien Vollzeitkraft (Standardpaar MA001/MA002), nur wenn sie leer ist.
+    public static EmployeeDayAssignment? CreateWeekendComplement(
+        IEnumerable<EmployeeDayAssignment> assignments,
+        IEnumerable<Employee> employees,
+        EmployeeDayAssignment source)
+    {
+        if (source.Kind != AssignmentKind.Work ||
+            source.EmployeeId is null ||
+            source.Shift is null ||
+            source.Date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+            return null;
+
+        var complementShift = source.Shift == ShiftType.Shift1 ? ShiftType.Shift2 : ShiftType.Shift1;
+        var sameDay = assignments.Where(assignment => assignment.Date == source.Date).ToArray();
+        if (sameDay.Any(assignment => assignment.Shift == complementShift))
+            return null;
+
+        var partner = GetWeekdayComplementCandidates(employees, source.EmployeeId)
+            .FirstOrDefault(employee => sameDay.All(assignment => assignment.EmployeeId != employee.Id));
+
+        return partner is null
+            ? null
+            : new EmployeeDayAssignment(source.Date, partner.Id, complementShift, AssignmentKind.Work);
+    }
+
     public static IReadOnlyList<EmployeeDayAssignment> CaptureLegacySlot(
         IEnumerable<EmployeeDayAssignment> assignments,
         DateOnly date,

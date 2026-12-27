@@ -675,6 +675,38 @@ public partial class MainWindow : Window
             ? $"{_month:MMMM yyyy}"
             : $"{count} {(count == 1 ? "Hinweis" : "Hinweise")} in {_month:MMMM yyyy}";
         WarningSummaryText.Text = count == 0 ? "Keine Warnungen" : $"⚠ {count} Warnungen";
+        UpdateHoursSummary();
+    }
+
+    private void UpdateHoursSummary()
+    {
+        var calculator = new HoursCalculator(_database.LoadSettings());
+        var to = new DateOnly(_month.Year, _month.Month, DateTime.DaysInMonth(_month.Year, _month.Month));
+        var days = new List<DailyHours>();
+        for (var date = _month; date <= to; date = date.AddDays(1))
+        {
+            var shift1 = GetShift(date, ShiftType.Shift1);
+            var shift2 = GetShift(date, ShiftType.Shift2);
+            var resolved = new[]
+            {
+                _engine.Resolve(date, ShiftType.Shift1, shift1),
+                _engine.Resolve(date, ShiftType.Shift2, shift2, shift1)
+            };
+            var assignments = _employeeAssignments.Values
+                .Where(item => item.Date == date)
+                .Select(item => new ShiftAssignment
+                {
+                    Date = date,
+                    Shift = item.Shift ?? ShiftType.Shift1,
+                    EmployeeId = item.EmployeeId,
+                    Kind = item.Kind
+                });
+            days.Add(calculator.CalculateDay(date, assignments, resolved));
+        }
+
+        var total = calculator.CalculatePeriod(days);
+        HoursSummaryText.Text =
+            $"Monatssumme: {total.TotalHours:0.##} h (gearbeitet {total.WorkedHours:0.##} h, Urlaub {total.VacationHours:0.##} h, Krank {total.SickHours:0.##} h)";
     }
 
     private void ScheduleGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
@@ -725,13 +757,36 @@ public partial class MainWindow : Window
         };
 
         if (assignment is not null)
+        {
             _employeeAssignments[(date, employeeId)] = assignment;
+            AddWeekendComplement(assignment);
+        }
+    }
+
+    private void AddWeekendComplement(EmployeeDayAssignment source)
+    {
+        var complement = EmployeeDayAssignmentEditor.CreateWeekendComplement(
+            _employeeAssignments.Values, _employees, source);
+        if (complement?.EmployeeId is null)
+            return;
+
+        _employeeAssignments[(complement.Date, complement.EmployeeId)] = complement;
+        MarkDirty();
+        RebuildView();
     }
 
     private void ApplyRowAssignments(ScheduleRow row)
     {
+        var changed = new[] { ShiftType.Shift1, ShiftType.Shift2 }
+            .Where(shift => GetEmployeeId(row.Date, shift) !=
+                            (shift == ShiftType.Shift1 ? row.Shift1Employee : row.Shift2Employee))
+            .ToArray();
         ApplyShiftAssignment(row.Date, ShiftType.Shift1, row.Shift1Employee, row.Shift1Kind);
         ApplyShiftAssignment(row.Date, ShiftType.Shift2, row.Shift2Employee, row.Shift2Kind);
+        foreach (var assignment in _employeeAssignments.Values
+                     .Where(a => a.Date == row.Date && a.Shift is { } shift && changed.Contains(shift))
+                     .ToArray())
+            AddWeekendComplement(assignment);
         RefreshWarnings();
     }
 

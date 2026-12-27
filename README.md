@@ -134,6 +134,10 @@ Die priorisierten weiteren Arbeiten sind in
   inklusive „Ungespeichert"-Anzeige.
 - Raster: Wochenenden und heutiger Tag hervorgehoben, Schicht 1/2, Urlaub und
   Krank farbig, Veranstaltungsmarker (●) mit Tooltip, Warnmarker (⚠).
+- Gegenschicht: Wird an einem Samstag/Sonntag eine Arbeitsschicht gesetzt, wird die
+  komplementäre Schicht desselben Tages mit der ersten freien Vollzeitkraft
+  (Standardpaar Nicolai/Lotterschmid) ergänzt – nur wenn sie leer ist.
+- Fußzeile: Monatssumme (gutgeschrieben inkl. Urlaub/Krank je 8 h, davon gearbeitet).
 
 ### Warnungen (Seitenpanel)
 Schichtbezogene Warnungen stehen in einem Panel rechts, das über den Menüpunkt
