@@ -70,6 +70,33 @@ public class EmployeeDayAssignmentEditorTests
     }
 
     [Fact]
+    public void CounterShiftCandidatesIncludeSourceEmployeeOnWeekendWhenAllowed()
+    {
+        var date = new DateOnly(2026, 12, 12);
+        var source = new EmployeeDayAssignment(date, "MA002", ShiftType.Shift1, AssignmentKind.Work);
+
+        var candidates = EmployeeDayAssignmentEditor.GetCounterShiftCandidates(
+            new[] { source }, Team, source, allowSourceEmployee: true);
+
+        Assert.Equal(new[] { "MA001", "MA002", "MA003", "MA004" }, candidates.Select(e => e.Id));
+        Assert.DoesNotContain("MA002",
+            EmployeeDayAssignmentEditor.GetCounterShiftCandidates(new[] { source }, Team, source).Select(e => e.Id));
+        var both = EmployeeDayAssignmentEditor.CreateCounterShift(source, candidates[1]);
+        Assert.Equal(new EmployeeDayAssignment(date, "MA002", ShiftType.Both, AssignmentKind.Work), both);
+    }
+
+    [Fact]
+    public void CounterShiftCandidatesExcludeSourceEmployeeOnWeekdayEvenWhenAllowed()
+    {
+        var source = new EmployeeDayAssignment(new DateOnly(2026, 12, 7), "MA001", ShiftType.Shift1, AssignmentKind.Work);
+
+        var candidates = EmployeeDayAssignmentEditor.GetCounterShiftCandidates(
+            new[] { source }, Team, source, allowSourceEmployee: true);
+
+        Assert.Equal(new[] { "MA002", "MA003" }, candidates.Select(e => e.Id));
+    }
+
+    [Fact]
     public void FirstWeekdayShiftOfMonthIsDetected()
     {
         var first = new EmployeeDayAssignment(new DateOnly(2026, 12, 3), "MA001", ShiftType.Shift1, AssignmentKind.Work);

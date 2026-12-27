@@ -1092,20 +1092,21 @@ public partial class MainWindow : Window
         if (OfferMonthPreset(source))
             return;
 
+        // "Beide" per Gegenschicht-Auswahl nur in der Schichten-Ansicht (Matrix hat eine eigene Beide-Option).
         var candidates = EmployeeDayAssignmentEditor.GetCounterShiftCandidates(
-            _employeeAssignments.Values, _employees, source);
+            _employeeAssignments.Values, _employees, source, allowSourceEmployee: !_isMatrixView);
         if (candidates.Count == 0)
             return;
 
         Employee? selected;
-        if (candidates.Count == 1)
+        if (candidates.Count == 1 && candidates[0].Id != source.EmployeeId)
         {
             selected = candidates[0];
         }
         else
         {
             var counterShift = source.Shift == ShiftType.Shift1 ? ShiftType.Shift2 : ShiftType.Shift1;
-            var dialog = new CounterShiftWindow(source.Date, counterShift, candidates) { Owner = this };
+            var dialog = new CounterShiftWindow(source.Date, counterShift, candidates, source.EmployeeId) { Owner = this };
             if (dialog.ShowDialog() != true)
                 return;
             selected = dialog.Selected;

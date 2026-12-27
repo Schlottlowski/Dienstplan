@@ -26,11 +26,13 @@ public static class EmployeeDayAssignmentEditor
     // Gegenschicht: Nach einer gesetzten Arbeitsschicht werden an Wochentagen Vollzeitkräfte, am
     // Wochenende alle aktiven Mitarbeiter angeboten, die an diesem Tag noch keinen Eintrag
     // (Schicht, Urlaub, Krank, Blocker) haben. Ist die Gegenschicht belegt oder die Quelle keine
-    // Arbeitsschicht, gibt es keine Kandidaten.
+    // Arbeitsschicht, gibt es keine Kandidaten. Mit allowSourceEmployee wird am Wochenende zusätzlich
+    // der Mitarbeiter der Quellschicht angeboten (ergibt "Beide").
     public static IReadOnlyList<Employee> GetCounterShiftCandidates(
         IEnumerable<EmployeeDayAssignment> assignments,
         IEnumerable<Employee> employees,
-        EmployeeDayAssignment source)
+        EmployeeDayAssignment source,
+        bool allowSourceEmployee = false)
     {
         if (source.Kind != AssignmentKind.Work || source.EmployeeId is null ||
             source.Shift is null or ShiftType.Both)
@@ -41,14 +43,17 @@ public static class EmployeeDayAssignmentEditor
         if (sameDay.Any(assignment => assignment.Kind == AssignmentKind.Work && assignment.Shift.Covers(complementShift) && assignment.EmployeeId is not null))
             return Array.Empty<Employee>();
 
-        IEnumerable<Employee> candidates = IsWeekend(source.Date)
+        var weekend = IsWeekend(source.Date);
+        var includeSource = weekend && allowSourceEmployee;
+        IEnumerable<Employee> candidates = weekend
             ? employees
-                .Where(employee => employee.Active && employee.Id != source.EmployeeId)
+                .Where(employee => employee.Active && (includeSource || employee.Id != source.EmployeeId))
                 .OrderBy(employee => employee.Order)
                 .ThenBy(employee => employee.Name)
             : GetWeekdayComplementCandidates(employees, source.EmployeeId);
         return candidates
-            .Where(employee => sameDay.All(assignment => assignment.EmployeeId != employee.Id))
+            .Where(employee => (includeSource && employee.Id == source.EmployeeId) ||
+                               sameDay.All(assignment => assignment.EmployeeId != employee.Id))
             .ToArray();
     }
 
@@ -127,8 +132,11 @@ public static class EmployeeDayAssignmentEditor
         return new MonthPresetPlan(created, replaced.ToArray());
     }
 
+    // Wird der Quell-Mitarbeiter selbst gewählt, deckt er beide Schichten ab ("Beide").
     public static EmployeeDayAssignment CreateCounterShift(EmployeeDayAssignment source, Employee employee)
-        => new(source.Date, employee.Id, GetComplementShift(source.Shift!.Value), AssignmentKind.Work);
+        => new(source.Date, employee.Id,
+            employee.Id == source.EmployeeId ? ShiftType.Both : GetComplementShift(source.Shift!.Value),
+            AssignmentKind.Work);
 
     // Mitarbeitende, die eine Schicht abdecken; "Beide" zählt für Schicht 1 und Schicht 2.
     public static string? FindSlotEmployeeId(
