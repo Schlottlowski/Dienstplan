@@ -681,9 +681,14 @@ public partial class MainWindow : Window
         var periods = _database.LoadSchoolCinemaPeriods();
         var engine = new ShiftPlanEngine(settings, periods);
         var to = new DateOnly(_month.Year, _month.Month, DateTime.DaysInMonth(_month.Year, _month.Month));
+        var today = DateOnly.FromDateTime(DateTime.Today);
 
         for (var date = _month; date <= to; date = date.AddDays(1))
         {
+            // Vergangene Tage werden nicht mehr bewarnt.
+            if (date < today)
+                continue;
+
             var shift1 = GetShift(date, ShiftType.Shift1);
             var shift2 = GetShift(date, ShiftType.Shift2);
             shift1.EmployeeId = GetEmployeeId(date, ShiftType.Shift1);
