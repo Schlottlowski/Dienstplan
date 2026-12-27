@@ -27,7 +27,8 @@ public sealed class SpecialEventImporter
         var sheet = workbook.Worksheets
             .OrderByDescending(s => s.LastRowUsed()?.RowNumber() ?? 0)
             .First();
-        var events = ParseEvents(sheet);
+        var unclearRows = new List<UnclearEventRow>();
+        var events = ParseEvents(sheet, LoadDateOverrides(), unclearRows);
 
         var conflicts = new List<SpecialEvent>();
         var fieldConflicts = new List<SpecialEventFieldConflict>();
@@ -101,8 +102,43 @@ public sealed class SpecialEventImporter
         }
 
         SetSourcePath(workbookPath);
-        return new SpecialEventImportResult(events.Count, conflicts.Count, conflicts, fieldConflicts);
+        return new SpecialEventImportResult(events.Count, conflicts.Count, conflicts, fieldConflicts)
+        {
+            UnclearRows = unclearRows
+        };
     }
+
+    private const string DateOverridesKey = "special_event_date_overrides";
+
+    public IReadOnlyDictionary<string, string> LoadDateOverrides()
+    {
+        try
+        {
+            var json = _database.GetMetadata(DateOverridesKey);
+            return string.IsNullOrWhiteSpace(json)
+                ? new Dictionary<string, string>()
+                : JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new Dictionary<string, string>();
+        }
+        catch (JsonException)
+        {
+            return new Dictionary<string, string>();
+        }
+    }
+
+    /// <summary>Speichert Datumskorrekturen je Fingerprint; leerer Wert = Zeile ignorieren.</summary>
+    public void SaveDateOverrides(IReadOnlyDictionary<string, string> overrides)
+    {
+        var merged = new Dictionary<string, string>(LoadDateOverrides());
+        foreach (var (fingerprint, value) in overrides)
+            merged[fingerprint] = value.Trim();
+        _database.SetMetadata(DateOverridesKey, JsonSerializer.Serialize(merged));
+    }
+
+    private static string CreateFingerprint(string dateText, string kind, string cinema)
+        => string.Join("|", new[] { dateText, kind, cinema }.Select(NormalizeWhitespace));
+
+    private static string NormalizeWhitespace(string text)
+        => System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
 
     // "Manuelle Korrektur behalten" erfordert keine Aktion: Import überschreibt manuelle Felder nie.
     public void ApplyNewSourceValues(IEnumerable<SpecialEventFieldConflict> conflicts)
@@ -205,6 +241,12 @@ public sealed class SpecialEventImporter
         };
 
     public static IReadOnlyList<SpecialEvent> ParseEvents(IXLWorksheet sheet)
+        => ParseEvents(sheet, null, null);
+
+    public static IReadOnlyList<SpecialEvent> ParseEvents(
+        IXLWorksheet sheet,
+        IReadOnlyDictionary<string, string>? dateOverrides,
+        ICollection<UnclearEventRow>? unclearRows)
     {
         var result = new List<SpecialEvent>();
         var lastRow = sheet.LastRowUsed()?.RowNumber() ?? 1;
@@ -215,13 +257,30 @@ public sealed class SpecialEventImporter
             if (string.IsNullOrWhiteSpace(dateText))
                 continue;
 
-            var dates = ParseDates(dateText, InferReferenceYear(sheet, row));
-            if (dates.Count == 0)
-                continue;
-
-            var times = ParseTimes(sheet.Cell(row, 2).GetString());
             var kind = sheet.Cell(row, 3).GetString().Trim();
             var cinema = sheet.Cell(row, 4).GetString().Trim();
+            var timeText = sheet.Cell(row, 2).GetString();
+            var fingerprint = CreateFingerprint(dateText, kind, cinema);
+            var effectiveDateText = dateText;
+            if (dateOverrides is not null && dateOverrides.TryGetValue(fingerprint, out var overrideText))
+            {
+                if (string.IsNullOrWhiteSpace(overrideText))
+                    continue;
+                effectiveDateText = overrideText;
+            }
+
+            var dates = ParseDates(effectiveDateText, InferReferenceYear(sheet, row));
+            if (dates.Count == 0)
+            {
+                var isHeader = dateText.Equals("Datum", StringComparison.OrdinalIgnoreCase);
+                if (!isHeader && (kind.Length > 0 || cinema.Length > 0 || timeText.Trim().Length > 0))
+                    unclearRows?.Add(new UnclearEventRow(
+                        row, fingerprint, dateText.Replace("\r", " ").Replace("\n", " "),
+                        timeText.Trim(), kind, cinema));
+                continue;
+            }
+
+            var times = ParseTimes(timeText);
             var film35 = sheet.Cell(row, 5).GetString().Trim();
             var price = sheet.Cell(row, 6).GetString().Trim();
             var visitors = sheet.Cell(row, 7).GetString().Trim();

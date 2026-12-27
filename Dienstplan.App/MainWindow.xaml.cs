@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<DateOnly, SpecialEvent[]> _eventsByDate = new();
     private readonly List<Employee> _employees = new();
     private DateOnly _month;
+    private ShiftPlanEngine _engine = null!;
     private bool _isMatrixView;
 
     public MainWindow()
@@ -37,10 +38,47 @@ public partial class MainWindow : Window
         _isMatrixView = _database.GetMetadata("schedule_view") == "matrix";
 
         Closed += (_, _) => _database.Dispose();
+        Closing += Window_Closing;
         LoadEmployees();
         SeedDefaultEmployees();
         LoadMonth();
         Loaded += (_, _) => RunEventImport(interactive: false);
+    }
+
+    private void Window_Closing(object? sender, CancelEventArgs e)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var upcoming = _database.LoadSpecialEvents(today, null);
+        if (upcoming.Count == 0)
+            return;
+
+        var engine = new ShiftPlanEngine(_database.LoadSettings(), _database.LoadSchoolCinemaPeriods());
+        var last = upcoming.Max(item => item.Date);
+        var shifts = _database.LoadShifts(today, last)
+            .ToDictionary(item => (item.Date, item.Shift));
+        var problems = EventShiftHints.FindEventsNeedingAttention(
+            engine,
+            upcoming,
+            (date, shift) => shifts.TryGetValue((date, shift), out var item)
+                ? item
+                : new ShiftAssignment { Date = date, Shift = shift },
+            today);
+        if (problems.Count == 0)
+            return;
+
+        var lines = problems.Take(10).Select(item => item.StartTime is null
+            ? $"• {item.Date:dd.MM.} {item.Kind} {item.Cinema}: Uhrzeit fehlt"
+            : $"• {item.Date:dd.MM.} {item.Kind} {item.Cinema}: {item.StartTime:h\\:mm} außerhalb der Schichten");
+        var more = problems.Count > 10 ? $"\n… und {problems.Count - 10} weitere" : "";
+        var answer = MessageBox.Show(
+            $"Es gibt {problems.Count} kommende Veranstaltung(en) außerhalb der regulären Schichtzeiten " +
+            $"oder ohne Uhrzeit:\n\n{string.Join("\n", lines)}{more}\n\nTrotzdem beenden?",
+            "Dienstplan beenden",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.No);
+        if (answer != MessageBoxResult.Yes)
+            e.Cancel = true;
     }
 
     private void ToggleWarnings_Click(object sender, RoutedEventArgs e)
@@ -127,6 +165,7 @@ public partial class MainWindow : Window
 
         var from = _month;
         var to = new DateOnly(_month.Year, _month.Month, DateTime.DaysInMonth(_month.Year, _month.Month));
+        _engine = new ShiftPlanEngine(_database.LoadSettings(), _database.LoadSchoolCinemaPeriods());
         _employeeAssignments.Clear();
         foreach (var assignment in _database.LoadEmployeeDayAssignments(from, to))
         {
@@ -134,12 +173,13 @@ public partial class MainWindow : Window
                 _employeeAssignments[(assignment.Date, assignment.EmployeeId)] = assignment;
         }
 
+        // Ein Tag Vorlauf: Vorbereitungshinweise für Events am Folgetag des Monatsletzten.
         _shiftAssignments.Clear();
-        foreach (var assignment in _database.LoadShifts(from, to))
+        foreach (var assignment in _database.LoadShifts(from, to.AddDays(1)))
             _shiftAssignments[(assignment.Date, assignment.Shift)] = assignment;
 
         _eventsByDate.Clear();
-        foreach (var group in _database.LoadSpecialEvents(from, to).GroupBy(item => item.Date))
+        foreach (var group in _database.LoadSpecialEvents(from, to.AddDays(1)).GroupBy(item => item.Date))
             _eventsByDate[group.Key] = group.ToArray();
 
         if (_isMatrixView)
@@ -497,19 +537,42 @@ public partial class MainWindow : Window
     private string BuildHintText(DateOnly date)
     {
         var hints = new List<string>();
-        if (_eventsByDate.TryGetValue(date, out var events))
+        var shift1 = GetShift(date, ShiftType.Shift1);
+        var shift2 = GetShift(date, ShiftType.Shift2);
+        var byShift = new Dictionary<ShiftType, List<string>>
         {
+            [ShiftType.Shift1] = new(),
+            [ShiftType.Shift2] = new()
+        };
+        foreach (var source in new[] { date, date.AddDays(1) })
+        {
+            if (!_eventsByDate.TryGetValue(source, out var events))
+                continue;
             foreach (var eventItem in events)
             {
-                if (eventItem.StartTime is null)
-                    hints.Add("Warnung: Uhrzeit fehlt");
-                else
-                    hints.Add($"{eventItem.Kind} · {eventItem.Cinema} · {eventItem.StartTime.Value:h\\:mm}");
+                if (source == date && eventItem.StartTime is null)
+                {
+                    hints.Add($"Warnung: Uhrzeit fehlt ({eventItem.Kind})");
+                    continue;
+                }
+                var eventShift1 = GetShift(source, ShiftType.Shift1);
+                var eventShift2 = GetShift(source, ShiftType.Shift2);
+                if (source == date &&
+                    EventShiftHints.IsOutsideRegularShifts(_engine, eventItem, eventShift1, eventShift2))
+                    hints.Add($"Warnung: {eventItem.StartTime:h\\:mm} außerhalb der Schichten ({eventItem.Kind})");
+                foreach (var hint in EventShiftHints.Build(_engine, eventItem, eventShift1, eventShift2)
+                             .Where(h => h.Date == date))
+                    byShift[hint.Shift].Add(hint.Text);
             }
         }
-        if (GetShift(date, ShiftType.Shift1) is { StartIsManual: true } or { EndIsManual: true })
+        foreach (var (shift, texts) in byShift)
+        {
+            if (texts.Count > 0)
+                hints.Add($"S{(shift == ShiftType.Shift1 ? 1 : 2)}: {string.Join("; ", texts.Distinct())}");
+        }
+        if (shift1 is { StartIsManual: true } or { EndIsManual: true })
             hints.Add("Schicht 1 manuell");
-        if (GetShift(date, ShiftType.Shift2) is { StartIsManual: true } or { EndIsManual: true })
+        if (shift2 is { StartIsManual: true } or { EndIsManual: true })
             hints.Add("Schicht 2 manuell");
         return string.Join("  |  ", hints);
     }
@@ -791,11 +854,22 @@ public partial class MainWindow : Window
 
             var result = importer.Import(tempCopy);
             importer.SetSourcePath(sourcePath);
+            var fieldConflicts = result.FieldConflicts;
 
-            if (result.FieldConflicts.Count > 0)
+            if (result.UnclearRows.Count > 0)
+            {
+                var unclearWindow = new UnclearDatesWindow(result.UnclearRows) { Owner = this };
+                if (unclearWindow.ShowDialog() == true && unclearWindow.Overrides.Count > 0)
+                {
+                    importer.SaveDateOverrides(unclearWindow.Overrides);
+                    result = importer.Import(tempCopy);
+                }
+            }
+
+            if (fieldConflicts.Count > 0)
             {
                 var known = _database.LoadSpecialEvents();
-                var rows = result.FieldConflicts.Select(c =>
+                var rows = fieldConflicts.Select(c =>
                 {
                     var item = known.FirstOrDefault(k => k.SourceKey == c.SourceKey && k.PresentationIndex == c.PresentationIndex);
                     var label = item is null ? c.SourceKey : $"{item.Date:dd.MM.yyyy} {item.Kind}";
@@ -804,6 +878,17 @@ public partial class MainWindow : Window
                 var conflictWindow = new EventConflictWindow(rows) { Owner = this };
                 if (conflictWindow.ShowDialog() == true)
                     importer.ApplyNewSourceValues(conflictWindow.AcceptedNewValues);
+            }
+
+            var missingTimes = _database.LoadSpecialEvents(DateOnly.FromDateTime(DateTime.Today), null)
+                .Where(item => item.StartTime is null)
+                .ToList();
+            if (missingTimes.Count > 0)
+            {
+                var timeWindow = new MissingTimeWindow(missingTimes) { Owner = this };
+                if (timeWindow.ShowDialog() == true)
+                    foreach (var item in timeWindow.Completed)
+                        _database.SaveSpecialEvent(item);
             }
 
             LoadMonth();

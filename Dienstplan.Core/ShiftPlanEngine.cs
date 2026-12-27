@@ -52,11 +52,11 @@ public sealed class ShiftPlanEngine
         DateTimeOffset eventTime,
         ResolvedShift shift)
     {
-        var eventStart = eventTime.ToLocalTime().TimeOfDay;
+        var eventStart = eventTime.TimeOfDay;
         var shiftStart = shift.Start;
 
         var shiftEndDateOffset = shift.EndsNextDay ? TimeSpan.FromDays(1) : TimeSpan.Zero;
-        var eventEnd = eventTime.AddMinutes(1).ToLocalTime().TimeOfDay;
+        var eventEnd = eventTime.AddMinutes(1).TimeOfDay;
         var eventEndWithDay = eventEnd < eventStart ? eventEnd + TimeSpan.FromDays(1) : eventEnd;
 
         var startWithDay = shiftStart;

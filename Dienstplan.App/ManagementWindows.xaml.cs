@@ -541,3 +541,207 @@ public sealed class EventConflictWindow : Window
             row.TakeNew = takeNew;
     }
 }
+
+public sealed class UnclearRowEdit : INotifyPropertyChanged
+{
+    private string _correctedDate = "";
+    private bool _ignore;
+
+    public UnclearRowEdit(UnclearEventRow row) => Row = row;
+
+    public UnclearEventRow Row { get; }
+    public string CorrectedDate
+    {
+        get => _correctedDate;
+        set { _correctedDate = value; Notify(nameof(CorrectedDate)); }
+    }
+    public bool Ignore
+    {
+        get => _ignore;
+        set { _ignore = value; Notify(nameof(Ignore)); }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Notify(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+public sealed class UnclearDatesWindow : Window
+{
+    private readonly ObservableCollection<UnclearRowEdit> _rows;
+
+    // Fingerprint -> korrigiertes Datum bzw. "" (Zeile ignorieren); unbearbeitete Zeilen fehlen.
+    public IReadOnlyDictionary<string, string> Overrides { get; private set; } = new Dictionary<string, string>();
+
+    public UnclearDatesWindow(IEnumerable<UnclearEventRow> rows)
+    {
+        Title = "Unklare Datumsangaben";
+        Width = 860;
+        Height = 480;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+        _rows = new ObservableCollection<UnclearRowEdit>(rows.Select(r => new UnclearRowEdit(r)));
+
+        var grid = new DataGrid
+        {
+            ItemsSource = _rows,
+            AutoGenerateColumns = false,
+            CanUserAddRows = false,
+            HeadersVisibility = DataGridHeadersVisibility.Column
+        };
+        grid.Columns.Add(new DataGridTextColumn { Header = "Zeile", Binding = new System.Windows.Data.Binding("Row.SourceRow"), IsReadOnly = true });
+        grid.Columns.Add(new DataGridTextColumn { Header = "Datum (Quelle)", Binding = new System.Windows.Data.Binding("Row.DateText"), IsReadOnly = true, Width = new DataGridLength(1.2, DataGridLengthUnitType.Star) });
+        grid.Columns.Add(new DataGridTextColumn { Header = "Art", Binding = new System.Windows.Data.Binding("Row.Kind"), IsReadOnly = true, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        grid.Columns.Add(new DataGridTextColumn { Header = "Kino", Binding = new System.Windows.Data.Binding("Row.Cinema"), IsReadOnly = true, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        grid.Columns.Add(new DataGridTextColumn
+        {
+            Header = "Korrigiertes Datum (TT.MM.JJJJ oder „a bis b“)",
+            Binding = new System.Windows.Data.Binding("CorrectedDate") { Mode = System.Windows.Data.BindingMode.TwoWay, UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged },
+            Width = new DataGridLength(1.4, DataGridLengthUnitType.Star)
+        });
+        grid.Columns.Add(new DataGridCheckBoxColumn { Header = "Ignorieren", Binding = new System.Windows.Data.Binding("Ignore") { Mode = System.Windows.Data.BindingMode.TwoWay } });
+
+        var later = new Button { Content = "Später", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
+        var apply = new Button { Content = "Übernehmen", IsDefault = true, Style = (Style)FindResource("AccentButton") };
+        apply.Click += Apply_Click;
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+        buttons.Children.Add(later);
+        buttons.Children.Add(apply);
+
+        var layout = new DockPanel { Margin = new Thickness(24, 20, 24, 20) };
+        var header = DialogStyle.Header("Unklare Datumsangaben",
+            "Diese Zeilen konnten nicht als Datum gelesen werden. Datum eingeben oder Zeile ignorieren; leere Zeilen werden beim nächsten Import erneut gefragt.");
+        DockPanel.SetDock(header, Dock.Top);
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        layout.Children.Add(header);
+        layout.Children.Add(buttons);
+        layout.Children.Add(grid);
+        Content = layout;
+    }
+
+    private void Apply_Click(object sender, RoutedEventArgs e)
+    {
+        var result = new Dictionary<string, string>();
+        foreach (var row in _rows)
+        {
+            var text = row.CorrectedDate.Trim();
+            if (row.Ignore)
+            {
+                result[row.Row.Fingerprint] = "";
+                continue;
+            }
+            if (text.Length == 0)
+                continue;
+            if (SpecialEventImporter.ParseDates(text, DateTime.Today.Year).Count == 0)
+            {
+                MessageBox.Show($"Zeile {row.Row.SourceRow}: Das Datum „{text}“ ist ungültig.", "Unklare Datumsangaben",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            result[row.Row.Fingerprint] = text;
+        }
+        Overrides = result;
+        DialogResult = true;
+    }
+}
+
+public sealed class MissingTimeRow : INotifyPropertyChanged
+{
+    private string _time = "";
+
+    public MissingTimeRow(SpecialEvent item) => Item = item;
+
+    public SpecialEvent Item { get; }
+    public string Label => $"{Item.Date:dd.MM.yyyy} · {Item.Kind} · {Item.Cinema}";
+    public string Time
+    {
+        get => _time;
+        set { _time = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Time))); }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+public sealed class MissingTimeWindow : Window
+{
+    private readonly ObservableCollection<MissingTimeRow> _rows;
+
+    // Events mit eingetragener Uhrzeit (StartTime gesetzt, noch nicht gespeichert).
+    public IReadOnlyList<SpecialEvent> Completed { get; private set; } = Array.Empty<SpecialEvent>();
+
+    public MissingTimeWindow(IEnumerable<SpecialEvent> events)
+    {
+        Title = "Fehlende Uhrzeiten";
+        Width = 700;
+        Height = 440;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+        _rows = new ObservableCollection<MissingTimeRow>(events.Select(e => new MissingTimeRow(e)));
+
+        var grid = new DataGrid
+        {
+            ItemsSource = _rows,
+            AutoGenerateColumns = false,
+            CanUserAddRows = false,
+            HeadersVisibility = DataGridHeadersVisibility.Column
+        };
+        grid.Columns.Add(new DataGridTextColumn { Header = "Veranstaltung", Binding = new System.Windows.Data.Binding("Label"), IsReadOnly = true, Width = new DataGridLength(2, DataGridLengthUnitType.Star) });
+        grid.Columns.Add(new DataGridTextColumn
+        {
+            Header = "Uhrzeit (HH:mm)",
+            Binding = new System.Windows.Data.Binding("Time") { Mode = System.Windows.Data.BindingMode.TwoWay, UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged },
+            Width = new DataGridLength(1, DataGridLengthUnitType.Star)
+        });
+
+        var close = new Button { Content = "Schließen", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
+        var apply = new Button { Content = "Übernehmen", IsDefault = true, Style = (Style)FindResource("AccentButton") };
+        apply.Click += Apply_Click;
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+        buttons.Children.Add(close);
+        buttons.Children.Add(apply);
+
+        var layout = new DockPanel { Margin = new Thickness(24, 20, 24, 20) };
+        var header = DialogStyle.Header("Fehlende Uhrzeiten",
+            "Für diese kommenden Veranstaltungen fehlt die Uhrzeit. Eingabe als HH:mm; leere Zeilen bleiben offen.");
+        DockPanel.SetDock(header, Dock.Top);
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        layout.Children.Add(header);
+        layout.Children.Add(buttons);
+        layout.Children.Add(grid);
+        Content = layout;
+    }
+
+    private void Apply_Click(object sender, RoutedEventArgs e)
+    {
+        var done = new List<SpecialEvent>();
+        foreach (var row in _rows.Where(r => !string.IsNullOrWhiteSpace(r.Time)))
+        {
+            if (!TimeSpan.TryParseExact(row.Time.Trim(), @"h\:mm", null, out var time) &&
+                !TimeSpan.TryParseExact(row.Time.Trim(), @"hh\:mm", null, out time))
+            {
+                MessageBox.Show($"{row.Label}: Die Uhrzeit muss im Format HH:mm eingegeben werden.", "Fehlende Uhrzeiten",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            row.Item.StartTime = time;
+            row.Item.StartTimeIsManual = true;
+            var fields = System.Text.Json.JsonSerializer
+                .Deserialize<HashSet<string>>(string.IsNullOrWhiteSpace(row.Item.ManualFieldsJson) ? "[]" : row.Item.ManualFieldsJson)
+                ?? new HashSet<string>();
+            fields.Add("StartTime");
+            row.Item.ManualFieldsJson = System.Text.Json.JsonSerializer.Serialize(fields);
+            done.Add(row.Item);
+        }
+        Completed = done;
+        DialogResult = true;
+    }
+}

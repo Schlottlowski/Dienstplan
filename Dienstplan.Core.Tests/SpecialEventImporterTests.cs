@@ -44,6 +44,57 @@ public class SpecialEventImporterTests
         }
     }
 
+    [Fact]
+    public void UnclearRowsAreReportedAndResolvedByOverrides()
+    {
+        var databasePath = Path.Combine(Path.GetTempPath(), $"dienstplan-unclear-{Guid.NewGuid():N}.sqlite");
+        var workbookPath = Path.Combine(Path.GetTempPath(), $"dienstplan-unclear-{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            using (var workbook = new XLWorkbook())
+            {
+                var sheet = workbook.Worksheets.Add("Veranstaltungen");
+                sheet.Cell("A1").Value = "Sa 12.12.2026";
+                sheet.Cell("C1").Value = "Premiere";
+                sheet.Cell("A2").Value = "Anfang Januar";
+                sheet.Cell("B2").Value = "19:00";
+                sheet.Cell("C2").Value = "Lesung";
+                sheet.Cell("A3").Value = "Irgendwann";
+                sheet.Cell("C3").Value = "Quiz";
+                workbook.SaveAs(workbookPath);
+            }
+
+            using var database = new AppDatabase(databasePath);
+            var importer = new SpecialEventImporter(database);
+            var first = importer.Import(workbookPath);
+
+            Assert.Equal(1, first.ImportedCount);
+            Assert.Equal(2, first.UnclearRows.Count);
+
+            var lesung = first.UnclearRows.Single(r => r.Kind == "Lesung");
+            var quiz = first.UnclearRows.Single(r => r.Kind == "Quiz");
+            importer.SaveDateOverrides(new Dictionary<string, string>
+            {
+                [lesung.Fingerprint] = "05.01.2027",
+                [quiz.Fingerprint] = ""
+            });
+
+            var second = importer.Import(workbookPath);
+
+            Assert.Empty(second.UnclearRows);
+            var events = database.LoadSpecialEvents();
+            Assert.Equal(2, events.Count);
+            var corrected = events.Single(e => e.Kind == "Lesung");
+            Assert.Equal(new DateOnly(2027, 1, 5), corrected.Date);
+            Assert.Equal(new TimeSpan(19, 0, 0), corrected.StartTime);
+        }
+        finally
+        {
+            foreach (var path in new[] { databasePath, databasePath + "-wal", databasePath + "-shm", workbookPath })
+                if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
     private static void WriteSource(string path, string kind)
     {
         using var workbook = new XLWorkbook();

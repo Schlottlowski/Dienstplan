@@ -71,7 +71,17 @@ public sealed record SpecialEventImportResult(
         : this(importedCount, conflictCount, conflictEvents, Array.Empty<SpecialEventFieldConflict>())
     {
     }
+
+    public IReadOnlyList<UnclearEventRow> UnclearRows { get; init; } = Array.Empty<UnclearEventRow>();
 }
+
+public sealed record UnclearEventRow(
+    int SourceRow,
+    string Fingerprint,
+    string DateText,
+    string TimeText,
+    string Kind,
+    string Cinema);
 
 public sealed record SpecialEventFieldConflict(
     string SourceKey,
