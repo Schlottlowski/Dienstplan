@@ -751,6 +751,11 @@ public partial class MainWindow : Window
             if (FindDescendant<ComboBox>(cell) is { } combo)
             {
                 combo.Focus();
+                combo.DropDownClosed += (_, _) => Dispatcher.BeginInvoke(() =>
+                {
+                    if (cell.IsEditing)
+                        ScheduleGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+                }, System.Windows.Threading.DispatcherPriority.Background);
                 combo.IsDropDownOpen = true;
             }
         }, System.Windows.Threading.DispatcherPriority.Input);
