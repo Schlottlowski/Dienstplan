@@ -513,6 +513,21 @@ public sealed class AppDatabase : IDisposable
         return assignments;
     }
 
+    public IReadOnlyList<DateOnly> LoadMonthsWithAssignments()
+    {
+        var months = new List<DateOnly>();
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT DISTINCT substr(date, 1, 7)
+            FROM employee_day_assignments
+            ORDER BY 1;
+            """;
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            months.Add(DateOnly.ParseExact(reader.GetString(0) + "-01", "yyyy-MM-dd"));
+        return months;
+    }
+
     public void ReplaceEmployeeDayAssignments(
         DateOnly from,
         DateOnly to,

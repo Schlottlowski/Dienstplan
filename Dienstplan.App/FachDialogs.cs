@@ -206,6 +206,50 @@ public sealed class MonthPresetWindow : Window
     }
 }
 
+public sealed class MonthCopyWindow : Window
+{
+    private readonly ComboBox _source = new() { MinHeight = 32 };
+
+    public DateOnly? SourceMonth => _source.SelectedItem is DateOnly month ? month : null;
+
+    public MonthCopyWindow(DateOnly targetMonth, IReadOnlyList<DateOnly> sourceMonths, DateOnly selected)
+    {
+        Title = "Schichten kopieren";
+        Width = 420;
+        SizeToContent = SizeToContent.Height;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+
+        _source.ItemsSource = sourceMonths;
+        _source.ItemTemplate = new DataTemplate();
+        var factory = new FrameworkElementFactory(typeof(TextBlock));
+        factory.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding
+        {
+            StringFormat = "MMMM yyyy"
+        });
+        _source.ItemTemplate.VisualTree = factory;
+        _source.SelectedItem = selected;
+
+        var cancel = new Button { Content = "Nein", IsCancel = true };
+        var copy = DialogParts.Accent("Ja, kopieren");
+        copy.IsDefault = true;
+        copy.Click += (_, _) => DialogResult = true;
+
+        Content = DialogParts.Layout(
+            DialogStyle.Header("Schichten kopieren",
+                $"{targetMonth:MMMM yyyy} enthält noch keine Schichten. Schichten aus einem anderen Monat übernehmen?"),
+            new StackPanel
+            {
+                Children =
+                {
+                    new TextBlock { Text = "Quellmonat", Margin = new Thickness(0, 0, 0, 4) },
+                    _source
+                }
+            },
+            DialogParts.ButtonRow(cancel, copy));
+    }
+}
+
 public sealed class ShiftTimeWindow : Window
 {
     private readonly TextBox _shift1Start = new();

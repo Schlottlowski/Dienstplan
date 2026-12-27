@@ -54,6 +54,7 @@ public partial class MainWindow : Window
         LoadEmployees();
         SeedDefaultEmployees();
         LoadMonth();
+        Loaded += (_, _) => OfferMonthCopy();
         Loaded += (_, _) => RunEventImport(interactive: false);
         Loaded += async (_, _) => await CheckHolidaysForYearChangeAsync();
     }
@@ -1006,12 +1007,63 @@ public partial class MainWindow : Window
     {
         _month = _month.AddMonths(-1);
         LoadMonth();
+        OfferMonthCopy();
     }
 
     private void NextMonth_Click(object sender, RoutedEventArgs e)
     {
         _month = _month.AddMonths(1);
         LoadMonth();
+        OfferMonthCopy();
+    }
+
+    private readonly HashSet<DateOnly> _declinedMonthCopies = new();
+
+    private void MonthCopy_Click(object sender, RoutedEventArgs e)
+    {
+        ScheduleGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+        if (!HasMonthCopySource())
+            MessageBox.Show(this, "Es gibt keinen früheren Monat mit Schichten.", "Schichten kopieren",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        else
+            ShowMonthCopy();
+    }
+
+    private bool HasMonthCopySource()
+        => _database.LoadMonthsWithAssignments().Any(month => month < _month);
+
+    // Automatisches Angebot nur für Monate ohne jeden Eintrag; nach Ablehnung nicht erneut in dieser Sitzung.
+    private void OfferMonthCopy()
+    {
+        if (_employeeAssignments.Count > 0 || _declinedMonthCopies.Contains(_month))
+            return;
+        if (!ShowMonthCopy())
+            _declinedMonthCopies.Add(_month);
+    }
+
+    // false, wenn abgebrochen oder keine Quelle vorhanden.
+    private bool ShowMonthCopy()
+    {
+        var sources = _database.LoadMonthsWithAssignments().Where(month => month < _month).OrderByDescending(month => month).ToArray();
+        var preselected = MonthCopyPlanner.FindDefaultSource(_month, sources);
+        if (preselected is null)
+            return false;
+
+        var dialog = new MonthCopyWindow(_month, sources, preselected.Value) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.SourceMonth is not { } source)
+            return false;
+
+        var sourceEnd = source.AddMonths(1).AddDays(-1);
+        var activeIds = _employees.Where(employee => employee.Active).Select(employee => employee.Id).ToHashSet();
+        var plan = MonthCopyPlanner.PlanCopy(
+            _database.LoadEmployeeDayAssignments(source, sourceEnd), source, _month, _employeeAssignments.Values, activeIds);
+        foreach (var assignment in plan)
+            _employeeAssignments[(assignment.Date, assignment.EmployeeId!)] = assignment;
+        if (plan.Count > 0)
+            MarkDirty();
+        RebuildView();
+        StatusText.Text = $"{plan.Count} Schicht(en) aus {source:MMMM yyyy} übernommen (noch nicht gespeichert).";
+        return true;
     }
 
     private void ToggleView_Click(object sender, RoutedEventArgs e)
