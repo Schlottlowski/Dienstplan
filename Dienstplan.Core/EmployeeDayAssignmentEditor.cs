@@ -1,5 +1,9 @@
 ﻿namespace Dienstplan.Core;
 
+public sealed record MonthPresetPlan(
+    IReadOnlyList<EmployeeDayAssignment> Created,
+    IReadOnlyList<EmployeeDayAssignment> Replaced);
+
 public static class EmployeeDayAssignmentEditor
 {
     public static bool IsFullTime(Employee employee)
@@ -68,16 +72,20 @@ public static class EmployeeDayAssignmentEditor
 
     // Wochenweise abwechselnd: in geraden Wochen (ab der ersten Mo–Fr-Woche des Monats) hat
     // employee1 Schicht 1 und employee2 Schicht 2, in ungeraden Wochen getauscht. Bestehende
-    // Einträge der beiden (Urlaub, Krank, Blocker, Schichten) und belegte Schichten bleiben erhalten.
-    public static IReadOnlyList<EmployeeDayAssignment> CreateMonthPreset(
+    // Einträge der beiden (Urlaub, Krank, Blocker) bleiben immer erhalten. Bestehende Arbeitsschichten,
+    // die abweichen, werden nur mit overwriteShifts ersetzt; sie stehen immer in Replaced.
+    // Ersetzte Einträge werden nur gemeldet, wenn overwriteShifts gesetzt ist.
+    public static MonthPresetPlan PlanMonthPreset(
         IEnumerable<EmployeeDayAssignment> assignments,
         int year,
         int month,
         string employee1Id,
-        string employee2Id)
+        string employee2Id,
+        bool overwriteShifts)
     {
         var existing = assignments.ToArray();
         var created = new List<EmployeeDayAssignment>();
+        var replaced = new HashSet<EmployeeDayAssignment>();
         var firstDay = new DateOnly(year, month, 1);
         var weekStart = firstDay.AddDays(-(((int)firstDay.DayOfWeek + 6) % 7));
         for (var day = 1; day <= DateTime.DaysInMonth(year, month); day++)
@@ -94,15 +102,28 @@ public static class EmployeeDayAssignmentEditor
                          (employee2Id, swapped ? ShiftType.Shift1 : ShiftType.Shift2)
                      })
             {
-                var occupied = sameDay.Any(assignment =>
-                    assignment.EmployeeId == employeeId ||
-                    (assignment.Kind == AssignmentKind.Work && assignment.Shift == shift));
-                if (!occupied)
-                    created.Add(new EmployeeDayAssignment(date, employeeId, shift, AssignmentKind.Work));
+                if (sameDay.Any(a => a.EmployeeId == employeeId && a.Kind != AssignmentKind.Work))
+                    continue;
+
+                var conflicts = sameDay.Where(a =>
+                    a.Kind == AssignmentKind.Work &&
+                    (a.EmployeeId == employeeId || a.Shift == shift)).ToArray();
+                if (conflicts.Length == 1 && conflicts[0].EmployeeId == employeeId && conflicts[0].Shift == shift)
+                    continue;
+
+                if (conflicts.Length > 0)
+                {
+                    if (!overwriteShifts)
+                        continue;
+                    foreach (var conflict in conflicts)
+                        replaced.Add(conflict);
+                }
+
+                created.Add(new EmployeeDayAssignment(date, employeeId, shift, AssignmentKind.Work));
             }
         }
 
-        return created;
+        return new MonthPresetPlan(created, replaced.ToArray());
     }
 
     public static EmployeeDayAssignment CreateCounterShift(EmployeeDayAssignment source, Employee employee)

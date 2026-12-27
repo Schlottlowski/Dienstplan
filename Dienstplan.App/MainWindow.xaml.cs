@@ -873,9 +873,26 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() != true || dialog.Employee1 is null || dialog.Employee2 is null)
             return false;
 
-        var created = EmployeeDayAssignmentEditor.CreateMonthPreset(
-            _employeeAssignments.Values, _month.Year, _month.Month, dialog.Employee1.Id, dialog.Employee2.Id);
-        foreach (var assignment in created)
+        var plan = EmployeeDayAssignmentEditor.PlanMonthPreset(
+            _employeeAssignments.Values, _month.Year, _month.Month,
+            dialog.Employee1.Id, dialog.Employee2.Id, overwriteShifts: true);
+        if (plan.Replaced.Count > 0)
+        {
+            var answer = MessageBox.Show(this,
+                $"Bestehende Einträge überschreiben?\n\n{plan.Replaced.Count} vorhandene Schicht(en) in diesem Monat würden ersetzt. " +
+                "Urlaub, Krank und Blocker bleiben in jedem Fall erhalten.\n\nJa = überschreiben, Nein = vorhandene Schichten behalten.",
+                "Monats Autofill", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Cancel)
+                return false;
+            if (answer == MessageBoxResult.No)
+                plan = EmployeeDayAssignmentEditor.PlanMonthPreset(
+                    _employeeAssignments.Values, _month.Year, _month.Month,
+                    dialog.Employee1.Id, dialog.Employee2.Id, overwriteShifts: false);
+        }
+
+        foreach (var assignment in plan.Replaced)
+            _employeeAssignments.Remove((assignment.Date, assignment.EmployeeId!));
+        foreach (var assignment in plan.Created)
             _employeeAssignments[(assignment.Date, assignment.EmployeeId!)] = assignment;
         MarkDirty();
         // Neuaufbau erst nach Ende der Zellbearbeitung, sonst wirft das DataGrid (Refresh während EditItem).
