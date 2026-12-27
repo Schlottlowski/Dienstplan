@@ -117,6 +117,40 @@ public sealed class TimeReconcileWindow : Window
     }
 }
 
+// Gegenschicht-Auswahl: ein Klick auf einen Namen weist die Gegenschicht zu; „Keine“/Schließen bricht ab.
+public sealed class CounterShiftWindow : Window
+{
+    public Employee? Selected { get; private set; }
+
+    public CounterShiftWindow(DateOnly date, ShiftType counterShift, IReadOnlyList<Employee> candidates)
+    {
+        var shiftName = counterShift == ShiftType.Shift1 ? "Schicht 1 (Früh)" : "Schicht 2 (Spät)";
+        Title = "Gegenschicht";
+        Width = 380;
+        SizeToContent = SizeToContent.Height;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+
+        var list = new StackPanel();
+        foreach (var employee in candidates)
+        {
+            var button = new Button { Content = employee.Name, Margin = new Thickness(0, 0, 0, 6), MinHeight = 32 };
+            button.Click += (_, _) =>
+            {
+                Selected = employee;
+                DialogResult = true;
+            };
+            list.Children.Add(button);
+        }
+
+        var none = new Button { Content = "Keine", IsCancel = true };
+        Content = DialogParts.Layout(
+            DialogStyle.Header("Gegenschicht", $"{date:dd.MM.yyyy}: {shiftName} zuweisen an:"),
+            list,
+            DialogParts.ButtonRow(none));
+    }
+}
+
 public sealed class ShiftTimeWindow : Window
 {
     private readonly TextBox _shift1Start = new();

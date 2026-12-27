@@ -1,4 +1,4 @@
-using Dienstplan.Core;
+﻿using Dienstplan.Core;
 
 namespace Dienstplan.Core.Tests;
 
@@ -23,44 +23,58 @@ public class EmployeeDayAssignmentEditorTests
         Assert.Equal(new[] { "MA002", "MA005" }, candidates.Select(employee => employee.Id));
     }
 
-    [Fact]
-    public void WeekendComplementIsAddedOnlyForEmptyComplementarySlot()
+    private static readonly Employee[] Team =
     {
-        var employees = new[]
-        {
-            new Employee("MA001", "Nicolai", true, "Vollzeit", 1),
-            new Employee("MA002", "Lotterschmid", true, "Vollzeit", 2)
-        };
-        var saturday = new DateOnly(2026, 12, 12);
-        var source = new EmployeeDayAssignment(saturday, "MA001", ShiftType.Shift1, AssignmentKind.Work);
+        new("MA001", "Nicolai", true, "Vollzeit", 1),
+        new("MA002", "Lotterschmid", true, "Vollzeit", 2),
+        new("MA003", "Drei", true, "Vollzeit", 3),
+        new("MA004", "Aushilfe", true, "Aushilfe", 4)
+    };
 
-        var complement = EmployeeDayAssignmentEditor.CreateWeekendComplement(new[] { source }, employees, source);
+    [Theory]
+    [InlineData(2026, 12, 7)]
+    [InlineData(2026, 12, 12)]
+    public void CounterShiftCandidatesAreFreeFullTimeEmployeesOnWeekdayAndWeekend(int y, int m, int d)
+    {
+        var date = new DateOnly(y, m, d);
+        var source = new EmployeeDayAssignment(date, "MA001", ShiftType.Shift1, AssignmentKind.Work);
 
-        Assert.Equal(new EmployeeDayAssignment(saturday, "MA002", ShiftType.Shift2, AssignmentKind.Work), complement);
+        var candidates = EmployeeDayAssignmentEditor.GetCounterShiftCandidates(new[] { source }, Team, source);
 
-        var occupied = new[]
+        Assert.Equal(new[] { "MA002", "MA003" }, candidates.Select(e => e.Id));
+        var created = EmployeeDayAssignmentEditor.CreateCounterShift(source, candidates[0]);
+        Assert.Equal(new EmployeeDayAssignment(date, "MA002", ShiftType.Shift2, AssignmentKind.Work), created);
+    }
+
+    [Fact]
+    public void CounterShiftCandidatesExcludeAbsentAndAlreadyAssignedEmployees()
+    {
+        var date = new DateOnly(2026, 12, 7);
+        var source = new EmployeeDayAssignment(date, "MA002", ShiftType.Shift2, AssignmentKind.Work);
+        var day = new[]
         {
             source,
-            new EmployeeDayAssignment(saturday, "MA003", ShiftType.Shift2, AssignmentKind.Work)
+            new EmployeeDayAssignment(date, "MA001", ShiftType.Shift1, AssignmentKind.Vacation),
+            new EmployeeDayAssignment(date.AddDays(1), "MA003", ShiftType.Shift1, AssignmentKind.Work)
         };
-        Assert.Null(EmployeeDayAssignmentEditor.CreateWeekendComplement(occupied, employees, source));
+
+        var candidates = EmployeeDayAssignmentEditor.GetCounterShiftCandidates(day, Team, source);
+
+        Assert.Equal(new[] { "MA003" }, candidates.Select(e => e.Id));
+        Assert.Equal(ShiftType.Shift1, EmployeeDayAssignmentEditor.CreateCounterShift(source, candidates[0]).Shift);
     }
 
     [Fact]
-    public void WeekendComplementIsSkippedOnWeekdaysAndForNonWorkEntries()
+    public void CounterShiftCandidatesAreEmptyWhenComplementIsOccupiedOrSourceIsNotWork()
     {
-        var employees = new[]
-        {
-            new Employee("MA001", "Nicolai", true, "Vollzeit", 1),
-            new Employee("MA002", "Lotterschmid", true, "Vollzeit", 2)
-        };
-        var monday = new EmployeeDayAssignment(new DateOnly(2026, 12, 7), "MA001", ShiftType.Shift1, AssignmentKind.Work);
-        var sundayVacation = new EmployeeDayAssignment(new DateOnly(2026, 12, 13), "MA001", ShiftType.Shift1, AssignmentKind.Vacation);
+        var date = new DateOnly(2026, 12, 12);
+        var source = new EmployeeDayAssignment(date, "MA001", ShiftType.Shift1, AssignmentKind.Work);
+        var occupied = new[] { source, new EmployeeDayAssignment(date, "MA002", ShiftType.Shift2, AssignmentKind.Work) };
+        var sick = new EmployeeDayAssignment(date, "MA001", ShiftType.Shift1, AssignmentKind.Sick);
 
-        Assert.Null(EmployeeDayAssignmentEditor.CreateWeekendComplement(new[] { monday }, employees, monday));
-        Assert.Null(EmployeeDayAssignmentEditor.CreateWeekendComplement(new[] { sundayVacation }, employees, sundayVacation));
+        Assert.Empty(EmployeeDayAssignmentEditor.GetCounterShiftCandidates(occupied, Team, source));
+        Assert.Empty(EmployeeDayAssignmentEditor.GetCounterShiftCandidates(new[] { sick }, Team, sick));
     }
-
     [Fact]
     public void CapturingLegacySlotBeforeManualTimeRefreshKeepsPendingEmployee()
     {

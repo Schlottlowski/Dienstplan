@@ -1,4 +1,4 @@
-namespace Dienstplan.Core;
+﻿namespace Dienstplan.Core;
 
 public static class EmployeeDayAssignmentEditor
 {
@@ -19,32 +19,32 @@ public static class EmployeeDayAssignmentEditor
             .ToArray();
     }
 
-    // Gegenschicht: Am Wochenende ergänzt eine Arbeitsschicht die komplementäre Schicht
-    // mit der ersten freien Vollzeitkraft (Standardpaar MA001/MA002), nur wenn sie leer ist.
-    public static EmployeeDayAssignment? CreateWeekendComplement(
+    // Gegenschicht: Nach einer gesetzten Arbeitsschicht werden Vollzeitkräfte angeboten, die an
+    // diesem Tag noch keinen Eintrag (Schicht, Urlaub, Krank) haben. Ist die Gegenschicht belegt
+    // oder die Quelle keine Arbeitsschicht, gibt es keine Kandidaten.
+    public static IReadOnlyList<Employee> GetCounterShiftCandidates(
         IEnumerable<EmployeeDayAssignment> assignments,
         IEnumerable<Employee> employees,
         EmployeeDayAssignment source)
     {
-        if (source.Kind != AssignmentKind.Work ||
-            source.EmployeeId is null ||
-            source.Shift is null ||
-            source.Date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
-            return null;
+        if (source.Kind != AssignmentKind.Work || source.EmployeeId is null || source.Shift is null)
+            return Array.Empty<Employee>();
 
-        var complementShift = source.Shift == ShiftType.Shift1 ? ShiftType.Shift2 : ShiftType.Shift1;
+        var complementShift = GetComplementShift(source.Shift.Value);
         var sameDay = assignments.Where(assignment => assignment.Date == source.Date).ToArray();
-        if (sameDay.Any(assignment => assignment.Shift == complementShift))
-            return null;
+        if (sameDay.Any(assignment => assignment.Kind == AssignmentKind.Work && assignment.Shift == complementShift && assignment.EmployeeId is not null))
+            return Array.Empty<Employee>();
 
-        var partner = GetWeekdayComplementCandidates(employees, source.EmployeeId)
-            .FirstOrDefault(employee => sameDay.All(assignment => assignment.EmployeeId != employee.Id));
-
-        return partner is null
-            ? null
-            : new EmployeeDayAssignment(source.Date, partner.Id, complementShift, AssignmentKind.Work);
+        return GetWeekdayComplementCandidates(employees, source.EmployeeId)
+            .Where(employee => sameDay.All(assignment => assignment.EmployeeId != employee.Id))
+            .ToArray();
     }
 
+    public static EmployeeDayAssignment CreateCounterShift(EmployeeDayAssignment source, Employee employee)
+        => new(source.Date, employee.Id, GetComplementShift(source.Shift!.Value), AssignmentKind.Work);
+
+    private static ShiftType GetComplementShift(ShiftType shift)
+        => shift == ShiftType.Shift1 ? ShiftType.Shift2 : ShiftType.Shift1;
     public static IReadOnlyList<EmployeeDayAssignment> CaptureLegacySlot(
         IEnumerable<EmployeeDayAssignment> assignments,
         DateOnly date,

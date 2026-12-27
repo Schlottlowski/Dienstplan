@@ -723,22 +723,27 @@ public partial class MainWindow : Window
         if (assignment is not null)
         {
             _employeeAssignments[(date, employeeId)] = assignment;
-            AddWeekendComplement(assignment);
+            OfferCounterShift(assignment);
         }
     }
 
-    private void AddWeekendComplement(EmployeeDayAssignment source)
+    private void OfferCounterShift(EmployeeDayAssignment source)
     {
-        var complement = EmployeeDayAssignmentEditor.CreateWeekendComplement(
+        var candidates = EmployeeDayAssignmentEditor.GetCounterShiftCandidates(
             _employeeAssignments.Values, _employees, source);
-        if (complement?.EmployeeId is null)
+        if (candidates.Count == 0)
             return;
 
-        _employeeAssignments[(complement.Date, complement.EmployeeId)] = complement;
+        var counterShift = source.Shift == ShiftType.Shift1 ? ShiftType.Shift2 : ShiftType.Shift1;
+        var dialog = new CounterShiftWindow(source.Date, counterShift, candidates) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Selected is null)
+            return;
+
+        var counter = EmployeeDayAssignmentEditor.CreateCounterShift(source, dialog.Selected);
+        _employeeAssignments[(counter.Date, counter.EmployeeId!)] = counter;
         MarkDirty();
         RebuildView();
     }
-
     private void ApplyRowAssignments(ScheduleRow row)
     {
         var changed = new[] { ShiftType.Shift1, ShiftType.Shift2 }
@@ -750,7 +755,7 @@ public partial class MainWindow : Window
         foreach (var assignment in _employeeAssignments.Values
                      .Where(a => a.Date == row.Date && a.Shift is { } shift && changed.Contains(shift))
                      .ToArray())
-            AddWeekendComplement(assignment);
+            OfferCounterShift(assignment);
         RefreshWarnings();
     }
 
