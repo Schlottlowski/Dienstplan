@@ -800,6 +800,9 @@ public partial class MainWindow : Window
         => EmployeeDayAssignmentEditor.FindSlotEmployeeId(
             _employeeAssignments.Values, date, shift, GetEmployeeOrder) ?? "";
 
+    private string GetEmployeeName(string employeeId)
+        => _employees.FirstOrDefault(employee => employee.Id == employeeId)?.Name ?? employeeId;
+
     private int GetEmployeeOrder(string? employeeId)
     {
         if (employeeId is null)
@@ -867,6 +870,15 @@ public partial class MainWindow : Window
             var eventItems = _eventsByDate.TryGetValue(date, out var events) ? events : Array.Empty<SpecialEvent>();
 
             foreach (var warning in engine.GetRuleWarnings(date, shift1, shift2, eventItems))
+            {
+                _warningRows.Add(new WarningRow(
+                    date,
+                    warning.Shift,
+                    warning.Message,
+                    $"{date:dd.MM.}: {warning.Message}"));
+            }
+
+            foreach (var warning in DuplicateShiftWarnings.Find(date, _employeeAssignments.Values, GetEmployeeName))
             {
                 _warningRows.Add(new WarningRow(
                     date,
