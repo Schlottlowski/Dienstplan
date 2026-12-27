@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Data;
 using System.IO;
@@ -43,71 +43,63 @@ public partial class MainWindow : Window
         LoadMonth();
     }
 
-    private void OpenWarnings_Click(object sender, RoutedEventArgs e)
+    private void ToggleWarnings_Click(object sender, RoutedEventArgs e)
     {
-        try
+        var show = WarningPanel.Visibility != Visibility.Visible;
+        WarningPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        WarningColumn.Width = show ? new GridLength(330) : new GridLength(0);
+    }
+
+    private void More_Click(object sender, RoutedEventArgs e)
+    {
+        MoreButton.ContextMenu.PlacementTarget = MoreButton;
+        MoreButton.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        MoreButton.ContextMenu.IsOpen = true;
+    }
+
+    private void Today_Click(object sender, RoutedEventArgs e)
+    {
+        var current = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1);
+        if (current != _month)
         {
-            // Create a simple popup to show warnings
-            var warningWindow = new Window
-            {
-                Title = "Warnungen",
-                Width = 500,
-                Height = 400,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Owner = this,
-                ResizeMode = ResizeMode.CanResizeWithGrip
-            };
-
-            var listBox = new ListBox
-            {
-                ItemsSource = _warningRows,
-                BorderThickness = new Thickness(0),
-                Background = (Brush)FindResource("SurfaceBrush"),
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch
-            };
-
-            // Create a simple text-based template for warnings
-            var dataTemplate = new DataTemplate(typeof(object));
-            var factory = new FrameworkElementFactory(typeof(Border));
-            factory.SetValue(Border.StyleProperty, FindResource("Card"));
-            factory.SetValue(MarginProperty, new Thickness(0, 4, 0, 4));
-            factory.SetValue(PaddingProperty, new Thickness(12));
-
-            var stackPanelFactory = new FrameworkElementFactory(typeof(StackPanel));
-
-            var dateTextBlock = new FrameworkElementFactory(typeof(TextBlock));
-            dateTextBlock.SetBinding(TextBlock.TextProperty, new Binding("DateText"));
-            dateTextBlock.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
-
-            var messageTextBlock = new FrameworkElementFactory(typeof(TextBlock));
-            messageTextBlock.SetBinding(TextBlock.TextProperty, new Binding("Message"));
-            messageTextBlock.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
-            messageTextBlock.SetValue(MarginProperty, new Thickness(0, 5, 0, 0));
-
-            stackPanelFactory.AppendChild(dateTextBlock);
-            stackPanelFactory.AppendChild(messageTextBlock);
-
-            factory.AppendChild(stackPanelFactory);
-            dataTemplate.VisualTree = factory;
-
-            listBox.ItemTemplate = dataTemplate;
-
-            var scrollViewer = new ScrollViewer
-            {
-                Content = listBox,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-            };
-
-            warningWindow.Content = scrollViewer;
-            warningWindow.Show();
+            _month = current;
+            LoadMonth();
         }
-        catch (Exception ex)
-        {
-            // Log or handle the exception appropriately in a real application
-            MessageBox.Show($"Fehler beim Anzeigen der Warnungen: {ex.Message}", "Warnungsfehler", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
+        SelectDate(DateOnly.FromDateTime(DateTime.Today));
+    }
+
+    private void SetView_Click(object sender, RoutedEventArgs e)
+    {
+        var matrix = (sender as FrameworkElement)?.Tag as string == "matrix";
+        if (matrix == _isMatrixView)
+            return;
+        ScheduleGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+        _isMatrixView = matrix;
+        _database.SetMetadata("schedule_view", _isMatrixView ? "matrix" : "shift");
+        LoadMonth();
+    }
+
+    private void WarningList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (WarningList.SelectedItem is WarningRow warning)
+            SelectDate(warning.Date);
+    }
+
+    private void SelectDate(DateOnly date)
+    {
+        object? target = _isMatrixView
+            ? (ScheduleGrid.ItemsSource as DataView)?.Cast<DataRowView>()
+                .FirstOrDefault(row => row["__Date"]?.ToString() == date.ToString("yyyy-MM-dd"))
+            : _scheduleRows.FirstOrDefault(row => row.Date == date);
+        if (target is null)
+            return;
+        ScheduleGrid.SelectedItem = target;
+        ScheduleGrid.ScrollIntoView(target);
+    }
+
+    private void MarkDirty()
+    {
+        DirtyBadge.Visibility = Visibility.Visible;
     }
 
     private void LoadEmployees()
@@ -129,7 +121,9 @@ public partial class MainWindow : Window
     private void LoadMonth()
     {
         MonthTitle.Text = _month.ToString("MMMM yyyy");
-        ViewButton.Content = _isMatrixView ? "Zur Schichtansicht" : "Zur Mitarbeitenden-Matrix";
+        ShiftViewRadio.IsChecked = !_isMatrixView;
+        MatrixViewRadio.IsChecked = _isMatrixView;
+        DirtyBadge.Visibility = Visibility.Collapsed;
 
         var from = _month;
         var to = new DateOnly(_month.Year, _month.Month, DateTime.DaysInMonth(_month.Year, _month.Month));
@@ -162,17 +156,9 @@ public partial class MainWindow : Window
         _scheduleRows.Clear();
         ScheduleGrid.ItemsSource = _scheduleRows;
         ScheduleGrid.Columns.Clear();
+        ScheduleGrid.RowStyle = CreateRowStyle("IsWeekend", "IsToday");
 
-        ScheduleGrid.Columns.Add(new DataGridTextColumn
-        {
-            Header = "Datum",
-            Binding = new System.Windows.Data.Binding(nameof(ScheduleRow.DateText))
-            {
-                Mode = System.Windows.Data.BindingMode.OneWay
-            },
-            IsReadOnly = true,
-            Width = new DataGridLength(170)
-        });
+        ScheduleGrid.Columns.Add(CreateDateColumn("DateCellShift"));
 
         var employees = new ObservableCollection<EmployeeChoice>
         {
@@ -187,12 +173,24 @@ public partial class MainWindow : Window
             new(AssignmentKind.Sick, "Krank")
         };
 
-        ScheduleGrid.Columns.Add(CreateEmployeeColumn("Shift1Employee", "Schicht 1 - Mitarbeitende", employees));
-        ScheduleGrid.Columns.Add(CreateKindColumn("Shift1Kind", "Schicht 1 - Art", kinds));
-        ScheduleGrid.Columns.Add(CreateTextColumn("Shift1Time", "Schicht 1 - Zeit"));
-        ScheduleGrid.Columns.Add(CreateEmployeeColumn("Shift2Employee", "Schicht 2 - Mitarbeitende", employees));
-        ScheduleGrid.Columns.Add(CreateKindColumn("Shift2Kind", "Schicht 2 - Art", kinds));
-        ScheduleGrid.Columns.Add(CreateTextColumn("Shift2Time", "Schicht 2 - Zeit"));
+        ScheduleGrid.Columns.Add(CreateEmployeeColumn("Shift1Employee", "Schicht 1", employees,
+            CreateShiftCellStyle("Shift1Employee", "Shift1Kind", "Shift1Brush", "Shift1InkBrush")));
+        ScheduleGrid.Columns.Add(CreateKindColumn("Shift1Kind", "Art", kinds,
+            CreateShiftCellStyle(null, "Shift1Kind", null, null)));
+        ScheduleGrid.Columns.Add(CreateTextColumn("Shift1Time", "Zeit"));
+        ScheduleGrid.Columns.Add(CreateEmployeeColumn("Shift2Employee", "Schicht 2", employees,
+            CreateShiftCellStyle("Shift2Employee", "Shift2Kind", "Shift2Brush", "Shift2InkBrush")));
+        ScheduleGrid.Columns.Add(CreateKindColumn("Shift2Kind", "Art", kinds,
+            CreateShiftCellStyle(null, "Shift2Kind", null, null)));
+        ScheduleGrid.Columns.Add(CreateTextColumn("Shift2Time", "Zeit"));
+        ScheduleGrid.Columns.Add(new DataGridTextColumn
+        {
+            Header = "Hinweise",
+            Binding = new Binding(nameof(ScheduleRow.Hints)) { Mode = BindingMode.OneWay },
+            IsReadOnly = true,
+            ElementStyle = CreateHintStyle(nameof(ScheduleRow.Hints)),
+            Width = new DataGridLength(1, DataGridLengthUnitType.Star)
+        });
 
         var settings = _database.LoadSettings();
         var periods = _database.LoadSchoolCinemaPeriods();
@@ -213,15 +211,19 @@ public partial class MainWindow : Window
             _scheduleRows.Add(new ScheduleRow
             {
                 Date = date,
-                DateText = FormatDate(date),
+                Weekday = date.ToString("ddd"),
+                DayText = date.ToString("dd.MM."),
+                IsWeekend = IsWeekend(date),
+                IsToday = date == DateOnly.FromDateTime(DateTime.Today),
+                HasEvents = _eventsByDate.ContainsKey(date),
+                DateTip = BuildEventTip(date),
                 Shift1Employee = shift1Employee,
                 Shift1Kind = shift1Kind,
                 Shift1Time = FormatResolvedShift(resolved1),
-                Shift1Hints = BuildHintText(date, ShiftType.Shift1),
                 Shift2Employee = shift2Employee,
                 Shift2Kind = shift2Kind,
                 Shift2Time = FormatResolvedShift(resolved2),
-                Shift2Hints = BuildHintText(date, ShiftType.Shift2)
+                Hints = BuildHintText(date)
             });
         }
     }
@@ -230,7 +232,13 @@ public partial class MainWindow : Window
     {
         var table = new DataTable();
         table.Columns.Add("__Date", typeof(string));
-        table.Columns.Add("Datum");
+        table.Columns.Add("__Weekday", typeof(string));
+        table.Columns.Add("__Day", typeof(string));
+        table.Columns.Add("__Weekend", typeof(bool));
+        table.Columns.Add("__Today", typeof(bool));
+        table.Columns.Add("__Events", typeof(bool));
+        table.Columns.Add("__Warn", typeof(bool));
+        table.Columns.Add("__Tip", typeof(string));
         foreach (var employee in _employees)
             table.Columns.Add(employee.Id, typeof(string));
 
@@ -239,7 +247,13 @@ public partial class MainWindow : Window
         {
             var row = table.NewRow();
             row["__Date"] = date.ToString("yyyy-MM-dd");
-            row["Datum"] = FormatDate(date);
+            row["__Weekday"] = date.ToString("ddd");
+            row["__Day"] = date.ToString("dd.MM.");
+            row["__Weekend"] = IsWeekend(date);
+            row["__Today"] = date == DateOnly.FromDateTime(DateTime.Today);
+            row["__Events"] = _eventsByDate.ContainsKey(date);
+            row["__Warn"] = false;
+            row["__Tip"] = (object?)BuildEventTip(date) ?? DBNull.Value;
             foreach (var employee in _employees)
             {
                 if (_employeeAssignments.TryGetValue((date, employee.Id), out var assignment))
@@ -256,13 +270,8 @@ public partial class MainWindow : Window
         }
 
         ScheduleGrid.Columns.Clear();
-        ScheduleGrid.Columns.Add(new DataGridTextColumn
-        {
-            Header = "Datum",
-            Binding = new System.Windows.Data.Binding("Datum"),
-            IsReadOnly = true,
-            Width = new DataGridLength(170)
-        });
+        ScheduleGrid.RowStyle = CreateRowStyle("[__Weekend]", "[__Today]");
+        ScheduleGrid.Columns.Add(CreateDateColumn("DateCellMatrix"));
         foreach (var employee in _employees)
         {
             ScheduleGrid.Columns.Add(new DataGridComboBoxColumn
@@ -271,11 +280,14 @@ public partial class MainWindow : Window
                 ItemsSource = MatrixChoices,
                 SelectedValuePath = nameof(MatrixChoice.Value),
                 DisplayMemberPath = nameof(MatrixChoice.Name),
-                SelectedValueBinding = new System.Windows.Data.Binding(employee.Id)
+                SelectedValueBinding = new Binding(employee.Id)
                 {
-                    UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged
+                    UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
                 },
-                Width = new DataGridLength(1, DataGridLengthUnitType.Star)
+                ElementStyle = (Style)FindResource("CellCombo"),
+                CellStyle = CreateMatrixCellStyle(employee.Id),
+                Width = new DataGridLength(1, DataGridLengthUnitType.Star),
+                MinWidth = 120
             });
         }
         ScheduleGrid.ItemsSource = table.DefaultView;
@@ -290,10 +302,105 @@ public partial class MainWindow : Window
         new("Sick", "Krank")
     };
 
-    private static DataGridComboBoxColumn CreateEmployeeColumn(
+    private static bool IsWeekend(DateOnly date)
+        => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+
+    private DataGridTemplateColumn CreateDateColumn(string templateKey)
+    {
+        return new DataGridTemplateColumn
+        {
+            Header = "Tag",
+            CellTemplate = (DataTemplate)FindResource(templateKey),
+            IsReadOnly = true,
+            Width = new DataGridLength(150)
+        };
+    }
+
+    private Style CreateRowStyle(string weekendPath, string todayPath)
+    {
+        var style = new Style(typeof(DataGridRow), (Style)FindResource(typeof(DataGridRow)));
+        style.Triggers.Add(BoolTrigger(weekendPath, "WeekendBrush"));
+        style.Triggers.Add(BoolTrigger(todayPath, "TodayBrush"));
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Control.BackgroundProperty, FindResource("HoverBrush")));
+        style.Triggers.Add(hover);
+        var selected = new Trigger { Property = DataGridRow.IsSelectedProperty, Value = true };
+        selected.Setters.Add(new Setter(Control.BackgroundProperty, FindResource("AccentSoftBrush")));
+        selected.Setters.Add(new Setter(Control.BorderBrushProperty, FindResource("AccentBrush")));
+        style.Triggers.Add(selected);
+        return style;
+    }
+
+    private DataTrigger BoolTrigger(string path, string brushKey)
+    {
+        var trigger = new DataTrigger { Binding = new Binding(path), Value = true };
+        trigger.Setters.Add(new Setter(Control.BackgroundProperty, FindResource(brushKey)));
+        return trigger;
+    }
+
+    private Style CreateCellStyle(
+        Brush? defaultBackground,
+        Brush? defaultForeground,
+        params (string Path, object Value, string Background, string Foreground)[] rules)
+    {
+        var style = new Style(typeof(DataGridCell), (Style)FindResource(typeof(DataGridCell)));
+        if (defaultBackground is not null)
+            style.Setters.Add(new Setter(Control.BackgroundProperty, defaultBackground));
+        if (defaultForeground is not null)
+            style.Setters.Add(new Setter(Control.ForegroundProperty, defaultForeground));
+        foreach (var rule in rules)
+        {
+            var trigger = new DataTrigger { Binding = new Binding(rule.Path), Value = rule.Value };
+            trigger.Setters.Add(new Setter(Control.BackgroundProperty,
+                rule.Background == "" ? Brushes.Transparent : FindResource(rule.Background)));
+            trigger.Setters.Add(new Setter(Control.ForegroundProperty,
+                FindResource(rule.Foreground == "" ? "InkBrush" : rule.Foreground)));
+            style.Triggers.Add(trigger);
+        }
+        return style;
+    }
+
+    private Style CreateShiftCellStyle(
+        string? employeePath,
+        string kindPath,
+        string? workBrush,
+        string? workInkBrush)
+    {
+        var rules = new List<(string Path, object Value, string Background, string Foreground)>
+        {
+            (kindPath, AssignmentKind.Vacation, "VacationBrush", "VacationInkBrush"),
+            (kindPath, AssignmentKind.Sick, "SickBrush", "SickInkBrush")
+        };
+        // Leere Mitarbeiter-Zelle zuletzt, damit sie trotz Standardfarbe neutral bleibt
+        if (employeePath is not null)
+            rules.Add((employeePath, "", "", ""));
+        return CreateCellStyle(
+            workBrush is null ? null : (Brush)FindResource(workBrush),
+            workInkBrush is null ? null : (Brush)FindResource(workInkBrush),
+            rules.ToArray());
+    }
+
+    private Style CreateMatrixCellStyle(string employeeId)
+    {
+        return CreateCellStyle(null, null,
+            (employeeId, "Shift1", "Shift1Brush", "Shift1InkBrush"),
+            (employeeId, "Shift2", "Shift2Brush", "Shift2InkBrush"),
+            (employeeId, "Vacation", "VacationBrush", "VacationInkBrush"),
+            (employeeId, "Sick", "SickBrush", "SickInkBrush"));
+    }
+
+    private Style CreateHintStyle(string path)
+    {
+        var style = new Style(typeof(TextBlock), (Style)FindResource("CellTextMuted"));
+        style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new Binding(path)));
+        return style;
+    }
+
+    private DataGridComboBoxColumn CreateEmployeeColumn(
         string propertyName,
         string header,
-        ObservableCollection<EmployeeChoice> employees)
+        ObservableCollection<EmployeeChoice> employees,
+        Style cellStyle)
     {
         return new DataGridComboBoxColumn
         {
@@ -301,18 +408,22 @@ public partial class MainWindow : Window
             ItemsSource = employees,
             SelectedValuePath = nameof(EmployeeChoice.Id),
             DisplayMemberPath = nameof(EmployeeChoice.Name),
-            SelectedValueBinding = new System.Windows.Data.Binding(propertyName)
+            SelectedValueBinding = new Binding(propertyName)
             {
-                UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged
+                UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
             },
-            Width = new DataGridLength(1, DataGridLengthUnitType.Star)
+            ElementStyle = (Style)FindResource("CellCombo"),
+            CellStyle = cellStyle,
+            Width = new DataGridLength(1, DataGridLengthUnitType.Star),
+            MinWidth = 130
         };
     }
 
-    private static DataGridComboBoxColumn CreateKindColumn(
+    private DataGridComboBoxColumn CreateKindColumn(
         string propertyName,
         string header,
-        ObservableCollection<KindChoice> kinds)
+        ObservableCollection<KindChoice> kinds,
+        Style cellStyle)
     {
         return new DataGridComboBoxColumn
         {
@@ -320,22 +431,25 @@ public partial class MainWindow : Window
             ItemsSource = kinds,
             SelectedValuePath = nameof(KindChoice.Kind),
             DisplayMemberPath = nameof(KindChoice.Name),
-            SelectedValueBinding = new System.Windows.Data.Binding(propertyName)
+            SelectedValueBinding = new Binding(propertyName)
             {
-                UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged
+                UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
             },
-            Width = new DataGridLength(1, DataGridLengthUnitType.Star)
+            ElementStyle = (Style)FindResource("CellCombo"),
+            CellStyle = cellStyle,
+            Width = new DataGridLength(110)
         };
     }
 
-    private static DataGridTextColumn CreateTextColumn(string propertyName, string header)
+    private DataGridTextColumn CreateTextColumn(string propertyName, string header)
     {
         return new DataGridTextColumn
         {
             Header = header,
-            Binding = new System.Windows.Data.Binding(propertyName) { Mode = System.Windows.Data.BindingMode.OneWay },
+            Binding = new Binding(propertyName) { Mode = BindingMode.OneWay },
             IsReadOnly = true,
-            Width = new DataGridLength(120)
+            ElementStyle = (Style)FindResource("CellTextMuted"),
+            Width = new DataGridLength(100)
         };
     }
 
@@ -371,7 +485,16 @@ public partial class MainWindow : Window
                 : AssignmentKind.Work;
     }
 
-    private string BuildHintText(DateOnly date, ShiftType shift)
+    private string? BuildEventTip(DateOnly date)
+    {
+        if (!_eventsByDate.TryGetValue(date, out var events))
+            return null;
+        return string.Join("\n", events.Select(item => item.StartTime is null
+            ? $"{item.Kind} · {item.Cinema} · Uhrzeit fehlt"
+            : $"{item.Kind} · {item.Cinema} · {item.StartTime.Value:h\\:mm}"));
+    }
+
+    private string BuildHintText(DateOnly date)
     {
         var hints = new List<string>();
         if (_eventsByDate.TryGetValue(date, out var events))
@@ -384,9 +507,10 @@ public partial class MainWindow : Window
                     hints.Add($"{eventItem.Kind} · {eventItem.Cinema} · {eventItem.StartTime.Value:h\\:mm}");
             }
         }
-        var stored = GetShift(date, shift);
-        if (stored.StartIsManual || stored.EndIsManual)
-            hints.Add("Manuelle Zeitänderung");
+        if (GetShift(date, ShiftType.Shift1) is { StartIsManual: true } or { EndIsManual: true })
+            hints.Add("Schicht 1 manuell");
+        if (GetShift(date, ShiftType.Shift2) is { StartIsManual: true } or { EndIsManual: true })
+            hints.Add("Schicht 2 manuell");
         return string.Join("  |  ", hints);
     }
 
@@ -394,12 +518,6 @@ public partial class MainWindow : Window
     {
         var endMarker = shift.EndsNextDay ? "+" : "";
         return $"{shift.Start:h\\:mm}-{endMarker}{shift.End:h\\:mm}";
-    }
-
-    private string FormatDate(DateOnly date)
-    {
-        var text = date.ToString("dd.MM.yyyy (ddd)");
-        return _eventsByDate.ContainsKey(date) ? text + "  ⓘ" : text;
     }
 
     private void RefreshWarnings()
@@ -427,10 +545,37 @@ public partial class MainWindow : Window
                     $"{date:dd.MM.}: {warning.Message}"));
             }
         }
+
+        var warnedDates = _warningRows.Select(item => item.Date).ToHashSet();
+        foreach (var row in _scheduleRows)
+            row.HasWarning = warnedDates.Contains(row.Date);
+        if (ScheduleGrid.ItemsSource is DataView view)
+        {
+            foreach (DataRowView row in view)
+            {
+                var warned = DateOnly.TryParseExact(row["__Date"]?.ToString(), "yyyy-MM-dd", out var date) &&
+                             warnedDates.Contains(date);
+                if ((bool)row["__Warn"] != warned)
+                    row["__Warn"] = warned;
+            }
+        }
+
+        var count = _warningRows.Count;
+        WarningList.ItemsSource = _warningRows;
+        WarningBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        WarningBadgeText.Text = count.ToString();
+        WarningEmptyState.Visibility = count > 0 ? Visibility.Collapsed : Visibility.Visible;
+        WarningPanelSubtitle.Text = count == 0
+            ? $"{_month:MMMM yyyy}"
+            : $"{count} {(count == 1 ? "Hinweis" : "Hinweise")} in {_month:MMMM yyyy}";
+        WarningSummaryText.Text = count == 0 ? "Keine Warnungen" : $"⚠ {count} Warnungen";
     }
 
     private void ScheduleGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
     {
+        if (e.EditAction == DataGridEditAction.Commit)
+            MarkDirty();
+
         if (e.Row.Item is ScheduleRow row)
         {
             Dispatcher.BeginInvoke(() => ApplyRowAssignments(row));
@@ -691,7 +836,26 @@ public partial class MainWindow : Window
 public sealed class ScheduleRow : INotifyPropertyChanged
 {
     public DateOnly Date { get; set; }
-    public string DateText { get; set; } = "";
+    public string Weekday { get; set; } = "";
+    public string DayText { get; set; } = "";
+    public bool IsWeekend { get; set; }
+    public bool IsToday { get; set; }
+    public bool HasEvents { get; set; }
+    public string? DateTip { get; set; }
+    public string Hints { get; set; } = "";
+
+    private bool _hasWarning;
+    public bool HasWarning
+    {
+        get => _hasWarning;
+        set
+        {
+            if (_hasWarning == value)
+                return;
+            _hasWarning = value;
+            OnPropertyChanged();
+        }
+    }
 
     private string _shift1Employee = "";
     public string Shift1Employee
@@ -716,7 +880,6 @@ public sealed class ScheduleRow : INotifyPropertyChanged
     }
 
     public string Shift1Time { get; set; } = "";
-    public string Shift1Hints { get; set; } = "";
 
     private string _shift2Employee = "";
     public string Shift2Employee
@@ -741,7 +904,6 @@ public sealed class ScheduleRow : INotifyPropertyChanged
     }
 
     public string Shift2Time { get; set; } = "";
-    public string Shift2Hints { get; set; } = "";
 
     public event PropertyChangedEventHandler? PropertyChanged;
     private void OnPropertyChanged([System.Runtime.CompilerServices.CallerMemberName] string? name = null)

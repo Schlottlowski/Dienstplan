@@ -2,9 +2,34 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Dienstplan.Core;
 
 namespace Dienstplan.App;
+
+public static class DialogStyle
+{
+    public static void Apply(Window window)
+    {
+        window.Background = (Brush)Application.Current.FindResource("CanvasBrush");
+        window.FontFamily = new FontFamily("Segoe UI");
+        window.FontSize = 13;
+        window.UseLayoutRounding = true;
+    }
+
+    public static UIElement Header(string title, string subtitle)
+    {
+        var header = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+        header.Children.Add(new TextBlock { Text = title, FontSize = 20, FontWeight = FontWeights.SemiBold });
+        header.Children.Add(new TextBlock
+        {
+            Text = subtitle,
+            Style = (Style)Application.Current.FindResource("Caption"),
+            Margin = new Thickness(0, 2, 0, 0)
+        });
+        return header;
+    }
+}
 
 public sealed class EmployeeManagerWindow : Window
 {
@@ -14,8 +39,7 @@ public sealed class EmployeeManagerWindow : Window
     {
         AutoGenerateColumns = false,
         CanUserAddRows = true,
-        CanUserDeleteRows = false,
-        Margin = new Thickness(12)
+        CanUserDeleteRows = false
     };
 
     public EmployeeManagerWindow(AppDatabase database)
@@ -23,9 +47,10 @@ public sealed class EmployeeManagerWindow : Window
         _database = database;
         Title = "Mitarbeitende";
         Width = 820;
-        Height = 520;
+        Height = 560;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.CanResize;
+        DialogStyle.Apply(this);
         BuildLayout();
         Load();
     }
@@ -66,12 +91,21 @@ public sealed class EmployeeManagerWindow : Window
             CellTemplate = BuildDeleteTemplate()
         });
 
-        var panel = new DockPanel();
+        var panel = new DockPanel { Margin = new Thickness(24, 20, 24, 20) };
+        var header = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+        DockPanel.SetDock(header, Dock.Top);
+        header.Children.Add(new TextBlock { Text = "Mitarbeitende", FontSize = 20, FontWeight = FontWeights.SemiBold });
+        header.Children.Add(new TextBlock
+        {
+            Text = "Neue Zeile am Tabellenende ergänzen; leere Namen werden ignoriert.",
+            Style = (Style)FindResource("Caption"),
+            Margin = new Thickness(0, 2, 0, 0)
+        });
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(12)
+            Margin = new Thickness(0, 16, 0, 0)
         };
         DockPanel.SetDock(buttons, Dock.Bottom);
         var cancel = new Button { Content = "Abbrechen", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
@@ -79,8 +113,15 @@ public sealed class EmployeeManagerWindow : Window
         save.Click += Save_Click;
         buttons.Children.Add(cancel);
         buttons.Children.Add(save);
+        panel.Children.Add(header);
         panel.Children.Add(buttons);
-        panel.Children.Add(_grid);
+        panel.Children.Add(new Border
+        {
+            Style = (Style)FindResource("Card"),
+            Padding = new Thickness(0),
+            ClipToBounds = true,
+            Child = _grid
+        });
         _grid.ItemsSource = _rows;
         Content = panel;
     }
@@ -90,6 +131,10 @@ public sealed class EmployeeManagerWindow : Window
         var template = new DataTemplate();
         var factory = new FrameworkElementFactory(typeof(Button));
         factory.SetValue(ContentControl.ContentProperty, "Löschen");
+        factory.SetValue(FrameworkElement.StyleProperty, Application.Current.FindResource("GhostButton"));
+        factory.SetValue(Control.ForegroundProperty, Application.Current.FindResource("WarnBrush"));
+        factory.SetValue(FrameworkElement.MinHeightProperty, 28.0);
+        factory.SetValue(Control.PaddingProperty, new Thickness(10, 2, 10, 2));
         factory.SetBinding(Button.TagProperty, new System.Windows.Data.Binding("."));
         factory.AddHandler(Button.ClickEvent, new RoutedEventHandler(Delete_Click));
         template.VisualTree = factory;
@@ -221,20 +266,18 @@ public sealed class SettingsWindow : Window
         _database = database;
         Title = "Einstellungen";
         Width = 480;
-        Height = 520;
+        SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
         BuildLayout();
         Load();
     }
 
     private void BuildLayout()
     {
-        var grid = new Grid
-        {
-            Margin = new Thickness(18)
-        };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(260) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
 
         var rows = new[]
         {
@@ -249,17 +292,19 @@ public sealed class SettingsWindow : Window
         for (var index = 0; index < rows.Length; index++)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            grid.Children.Add(new TextBlock
+            var label = new TextBlock
             {
                 Text = rows[index].Item1,
-                Margin = new Thickness(0, 8, 12, 8),
+                Margin = new Thickness(0, 6, 12, 6),
                 VerticalAlignment = VerticalAlignment.Center
-            });
-            rows[index].Item2.Margin = new Thickness(0, 8, 0, 8);
+            };
+            Grid.SetRow(label, index);
+            grid.Children.Add(label);
+            rows[index].Item2.Margin = new Thickness(0, 6, 0, 6);
+            rows[index].Item2.HorizontalContentAlignment = HorizontalAlignment.Center;
             Grid.SetRow(rows[index].Item2, index);
             Grid.SetColumn(rows[index].Item2, 1);
             grid.Children.Add(rows[index].Item2);
-            Grid.SetRow(grid.Children[^2], index);
         }
 
         var buttonPanel = new StackPanel
@@ -273,11 +318,12 @@ public sealed class SettingsWindow : Window
         save.Click += Save_Click;
         buttonPanel.Children.Add(cancel);
         buttonPanel.Children.Add(save);
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetRow(buttonPanel, rows.Length);
-        Grid.SetColumnSpan(buttonPanel, 2);
-        grid.Children.Add(buttonPanel);
-        Content = grid;
+
+        var panel = new StackPanel { Margin = new Thickness(24, 20, 24, 20) };
+        panel.Children.Add(DialogStyle.Header("Einstellungen", "Zeiten im Format HH:mm"));
+        panel.Children.Add(new Border { Style = (Style)FindResource("Card"), Child = grid });
+        panel.Children.Add(buttonPanel);
+        Content = panel;
     }
 
     private void Load()
@@ -325,38 +371,47 @@ public sealed class SpecialEventWindow : Window
     {
         Title = "Sonderveranstaltung";
         Width = 480;
-        Height = 420;
+        SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
         _date.Text = initialDate.ToString("dd.MM.yyyy");
         BuildLayout();
     }
 
     private void BuildLayout()
     {
-        var panel = new StackPanel { Margin = new Thickness(18) };
-        AddField(panel, "Datum (TT.MM.JJJJ)", _date);
-        AddField(panel, "Uhrzeit (optional)", _time);
-        AddField(panel, "Art", _kind);
-        AddField(panel, "Kino", _cinema);
-        AddField(panel, "Bemerkungen", _remarks);
+        var fields = new StackPanel();
+        AddField(fields, "Datum (TT.MM.JJJJ)", _date);
+        AddField(fields, "Uhrzeit (optional, HH:mm)", _time);
+        AddField(fields, "Art", _kind);
+        AddField(fields, "Kino", _cinema);
+        AddField(fields, "Bemerkungen", _remarks);
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 14, 0, 0)
+            Margin = new Thickness(0, 16, 0, 0)
         };
         var cancel = new Button { Content = "Abbrechen", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
         var save = new Button { Content = "Hinzufügen", IsDefault = true, Style = (Style)FindResource("AccentButton") };
         save.Click += Save_Click;
         buttons.Children.Add(cancel);
         buttons.Children.Add(save);
+        var panel = new StackPanel { Margin = new Thickness(24, 20, 24, 20) };
+        panel.Children.Add(DialogStyle.Header("Sonderveranstaltung", "Manuell erfasste Veranstaltung hinzufügen"));
+        panel.Children.Add(new Border { Style = (Style)FindResource("Card"), Child = fields });
         panel.Children.Add(buttons);
         Content = panel;
     }
 
     private static void AddField(StackPanel panel, string label, TextBox box)
     {
-        panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 8, 0, 4) });
+        panel.Children.Add(new TextBlock
+        {
+            Text = label,
+            Style = (Style)Application.Current.FindResource("Caption"),
+            Margin = new Thickness(0, 6, 0, 4)
+        });
         panel.Children.Add(box);
     }
 

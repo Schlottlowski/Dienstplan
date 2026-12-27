@@ -67,7 +67,15 @@ Die priorisierten weiteren Arbeiten sind in
 
 ## Implementierte Funktionen
 
-### Warnungen (Popup Window)
-Schichtbezogene Warnungen und Alerte werden nun in einem Popup-Fenster angezeigt, aufgerufen über den "Warnungen"-Button in der Navigationsleiste. 
+### Oberfläche
+- Einheitliches Design-System (Farben und Control-Styles) in `Dienstplan.App/App.xaml`.
+- Sidebar mit Navigation, Topbar mit Monatswechsel, „Heute", Umschalter
+  Schichten/Matrix, „Mehr"-Menü (Import, Veranstaltungen), Export und Speichern
+  inklusive „Ungespeichert"-Anzeige.
+- Raster: Wochenenden und heutiger Tag hervorgehoben, Schicht 1/2, Urlaub und
+  Krank farbig, Veranstaltungsmarker (●) mit Tooltip, Warnmarker (⚠).
 
-Die Warnungen sind nicht mehr dauerhaft sichtbar, sondern können bei Bedarf durch Klicken auf die Navigations-Schaltfläche aufgerufen werden. Dies ersetzt die vorherige kollabierbare Warnungs-Spalte.
+### Warnungen (Seitenpanel)
+Schichtbezogene Warnungen stehen in einem Panel rechts, das über den Menüpunkt
+„Warnungen" (mit Anzahl-Badge) ein- und ausgeklappt wird. Ein Klick auf eine
+Warnung springt zum betroffenen Tag im Raster. Das frühere Popup-Fenster entfällt.
