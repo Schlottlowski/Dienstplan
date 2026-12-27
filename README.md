@@ -104,7 +104,9 @@ Die Hinweisspalte zeigt getrennte Zustände mit Symbol je Schicht: ● Ereignis,
 ⚠ Warnung und ⓘ Import-/Korrekturhinweis (importiertes Event mit manuell
 korrigierten Feldern). Im Änderungsprotokoll landen zusätzlich Excel-Erstübernahme,
 Event-Import (neu/geändert/entfernt, Konfliktauflösung) und die automatische
-Zuordnung von Events zu Schichten.
+Zuordnung von Events zu Schichten. Tage mit protokollierter Änderung zeigen ein
+✎ (Spalte „Änderung“, in der Matrixansicht neben dem Datum); der Tooltip nennt
+die letzte Änderung (Zeitpunkt, alt → neu, Art/Quelle).
 
 ## Outlook-Entwurf
 

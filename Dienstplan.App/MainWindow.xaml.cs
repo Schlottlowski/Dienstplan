@@ -210,6 +210,7 @@ public partial class MainWindow : Window
         foreach (var group in _database.LoadSpecialEvents(from, to.AddDays(1)).GroupBy(item => item.Date))
             _eventsByDate[group.Key] = group.ToArray();
 
+        _latestChanges = CellChangeInfo.LatestByDate(_database.LoadChangeLog(5000));
         if (_isMatrixView)
             BuildMatrixView();
         else
@@ -218,6 +219,11 @@ public partial class MainWindow : Window
         RefreshWarnings();
         StatusText.Text = $"Stand: {_month:MMMM yyyy}  |  {_employees.Count} aktive Mitarbeitende";
     }
+
+    private IReadOnlyDictionary<DateOnly, ChangeLogEntry> _latestChanges = new Dictionary<DateOnly, ChangeLogEntry>();
+
+    private string? BuildChangeTip(DateOnly date)
+        => _latestChanges.TryGetValue(date, out var entry) ? CellChangeInfo.FormatTooltip(entry) : null;
 
     private void BuildShiftView()
     {
@@ -251,6 +257,14 @@ public partial class MainWindow : Window
         ScheduleGrid.Columns.Add(CreateKindColumn("Shift2Kind", "Art", kinds,
             CreateShiftCellStyle(null, "Shift2Kind", null, null)));
         ScheduleGrid.Columns.Add(CreateTextColumn("Shift2Time", "Zeit"));
+        ScheduleGrid.Columns.Add(new DataGridTextColumn
+        {
+            Header = "Änderung",
+            Binding = new Binding(nameof(ScheduleRow.ChangeSymbol)) { Mode = BindingMode.OneWay },
+            IsReadOnly = true,
+            ElementStyle = CreateHintStyle(nameof(ScheduleRow.ChangeTip)),
+            Width = new DataGridLength(70)
+        });
         ScheduleGrid.Columns.Add(new DataGridTextColumn
         {
             Header = "Hinweise",
@@ -291,7 +305,9 @@ public partial class MainWindow : Window
                 Shift2Employee = shift2Employee,
                 Shift2Kind = shift2Kind,
                 Shift2Time = FormatResolvedShift(resolved2),
-                Hints = BuildHintText(date)
+                Hints = BuildHintText(date),
+                ChangeTip = BuildChangeTip(date),
+                ChangeSymbol = _latestChanges.ContainsKey(date) ? CellChangeInfo.Symbol : ""
             });
         }
     }
@@ -307,6 +323,8 @@ public partial class MainWindow : Window
         table.Columns.Add("__Events", typeof(bool));
         table.Columns.Add("__Warn", typeof(bool));
         table.Columns.Add("__Tip", typeof(string));
+        table.Columns.Add("__Log", typeof(string));
+        table.Columns.Add("__LogTip", typeof(string));
         foreach (var employee in _employees)
             table.Columns.Add(employee.Id, typeof(string));
 
@@ -322,6 +340,8 @@ public partial class MainWindow : Window
             row["__Events"] = _eventsByDate.ContainsKey(date);
             row["__Warn"] = false;
             row["__Tip"] = (object?)BuildEventTip(date) ?? DBNull.Value;
+            row["__Log"] = _latestChanges.ContainsKey(date) ? CellChangeInfo.Symbol : "";
+            row["__LogTip"] = (object?)BuildChangeTip(date) ?? DBNull.Value;
             foreach (var employee in _employees)
             {
                 if (_employeeAssignments.TryGetValue((date, employee.Id), out var assignment))
@@ -932,6 +952,7 @@ public partial class MainWindow : Window
 
     private void RebuildView()
     {
+        _latestChanges = CellChangeInfo.LatestByDate(_database.LoadChangeLog(5000));
         if (_isMatrixView)
             BuildMatrixView();
         else
@@ -1325,6 +1346,8 @@ public sealed class ScheduleRow : INotifyPropertyChanged
     public bool HasEvents { get; set; }
     public string? DateTip { get; set; }
     public string Hints { get; set; } = "";
+    public string ChangeSymbol { get; set; } = "";
+    public string? ChangeTip { get; set; }
 
     private bool _hasWarning;
     public bool HasWarning
