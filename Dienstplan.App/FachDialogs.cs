@@ -117,6 +117,40 @@ public sealed class TimeReconcileWindow : Window
     }
 }
 
+// Speichern-Abfrage bei ungespeicherten Änderungen: Schließen entspricht „Abbrechen“.
+public sealed class SaveChangesWindow : Window
+{
+    public MessageBoxResult Result { get; private set; } = MessageBoxResult.Cancel;
+
+    public SaveChangesWindow()
+    {
+        Title = "Änderungen speichern?";
+        Width = 440;
+        SizeToContent = SizeToContent.Height;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+
+        var save = DialogParts.Accent("Speichern");
+        save.IsDefault = true;
+        save.Click += (_, _) => Finish(MessageBoxResult.Yes);
+        var discard = new Button { Content = "Verwerfen" };
+        discard.Click += (_, _) => Finish(MessageBoxResult.No);
+        var cancel = new Button { Content = "Abbrechen", IsCancel = true };
+        cancel.Click += (_, _) => Finish(MessageBoxResult.Cancel);
+
+        Content = DialogParts.Layout(
+            DialogStyle.Header("Änderungen speichern?", "Es gibt ungespeicherte Änderungen. Möchten Sie diese speichern?"),
+            new Border(),
+            DialogParts.ButtonRow(save, discard, cancel));
+    }
+
+    private void Finish(MessageBoxResult result)
+    {
+        Result = result;
+        DialogResult = result != MessageBoxResult.Cancel;
+    }
+}
+
 // Gegenschicht-Auswahl: ein Klick auf einen Namen weist die Gegenschicht zu; „Keine“/Schließen bricht ab.
 public sealed class CounterShiftWindow : Window
 {
