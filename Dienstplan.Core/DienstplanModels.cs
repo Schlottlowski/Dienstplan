@@ -10,7 +10,8 @@ public enum AssignmentKind
 {
     Work,
     Vacation,
-    Sick
+    Sick,
+    Blocked
 }
 
 public sealed record Employee(

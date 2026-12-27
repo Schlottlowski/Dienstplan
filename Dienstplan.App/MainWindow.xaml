@@ -121,6 +121,7 @@
                                 <MenuItem Header="Veranstaltungen aktualisieren" Click="EventImport_Click"/>
                                 <Separator/>
                                 <MenuItem Header="Schichtzeit …" Click="ShiftTime_Click"/>
+                                <MenuItem Header="Monats Autofill …" Click="MonthPreset_Click"/>
                                 <MenuItem Header="Schulkinowochen …" Click="SchoolCinema_Click"/>
                                 <MenuItem Header="Ferien …" Click="Holidays_Click"/>
                                 <MenuItem Header="Änderungsprotokoll …" Click="ChangeLog_Click"/>

@@ -151,6 +151,61 @@ public sealed class CounterShiftWindow : Window
     }
 }
 
+public sealed class MonthPresetWindow : Window
+{
+    private readonly ComboBox _employee1 = new() { MinHeight = 32, Margin = new Thickness(0, 0, 0, 8), DisplayMemberPath = nameof(Employee.Name) };
+    private readonly ComboBox _employee2 = new() { MinHeight = 32, DisplayMemberPath = nameof(Employee.Name) };
+
+    public Employee? Employee1 => _employee1.SelectedItem as Employee;
+    public Employee? Employee2 => _employee2.SelectedItem as Employee;
+
+    public MonthPresetWindow(DateOnly month, IReadOnlyList<Employee> employees)
+    {
+        Title = "Monats Autofill";
+        Width = 420;
+        SizeToContent = SizeToContent.Height;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        DialogStyle.Apply(this);
+
+        _employee1.ItemsSource = employees;
+        _employee2.ItemsSource = employees;
+        _employee1.SelectedIndex = employees.Count > 0 ? 0 : -1;
+        _employee2.SelectedIndex = employees.Count > 1 ? 1 : -1;
+
+        var fields = new StackPanel
+        {
+            Children =
+            {
+                new TextBlock { Text = "Schicht 1", Margin = new Thickness(0, 0, 0, 4) },
+                _employee1,
+                new TextBlock { Text = "Schicht 2", Margin = new Thickness(0, 0, 0, 4) },
+                _employee2
+            }
+        };
+
+        var cancel = new Button { Content = "Abbrechen", IsCancel = true };
+        var autofill = DialogParts.Accent("Autofill");
+        autofill.IsDefault = true;
+        autofill.Click += (_, _) =>
+        {
+            if (Employee1 is null || Employee2 is null || Employee1.Id == Employee2.Id)
+            {
+                MessageBox.Show(this, "Bitte zwei unterschiedliche Mitarbeiter auswählen.", "Monats Autofill",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            DialogResult = true;
+        };
+
+        Content = DialogParts.Layout(
+            DialogStyle.Header("Monats Autofill",
+                $"{month:MMMM yyyy}: Soll die Woche (Mo–Fr) abwechselnd für die folgenden Angestellten gefüllt werden?"),
+            fields,
+            DialogParts.ButtonRow(cancel, autofill));
+    }
+}
+
 public sealed class ShiftTimeWindow : Window
 {
     private readonly TextBox _shift1Start = new();

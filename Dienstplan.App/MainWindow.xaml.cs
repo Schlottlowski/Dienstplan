@@ -296,7 +296,8 @@ public partial class MainWindow : Window
         {
             new(AssignmentKind.Work, "Arbeitszeit"),
             new(AssignmentKind.Vacation, "Urlaub"),
-            new(AssignmentKind.Sick, "Krank")
+            new(AssignmentKind.Sick, "Krank"),
+            new(AssignmentKind.Blocked, "Blocker")
         };
 
         ScheduleGrid.Columns.Add(CreateEmployeeColumn("Shift1Employee", "Schicht 1", employees,
@@ -404,6 +405,7 @@ public partial class MainWindow : Window
                     {
                         AssignmentKind.Vacation => "Vacation",
                         AssignmentKind.Sick => "Sick",
+                        AssignmentKind.Blocked => "Blocked",
                         _ => assignment.Shift == ShiftType.Shift2 ? "Shift2" : "Shift1"
                     };
                 else
@@ -451,7 +453,8 @@ public partial class MainWindow : Window
         new("Shift1", "Schicht 1"),
         new("Shift2", "Schicht 2"),
         new("Vacation", "Urlaub"),
-        new("Sick", "Krank")
+        new("Sick", "Krank"),
+        new("Blocked", "Blocker")
     };
 
     private static bool IsWeekend(DateOnly date)
@@ -522,7 +525,8 @@ public partial class MainWindow : Window
         var rules = new List<(string Path, object Value, string Background, string Foreground)>
         {
             (kindPath, AssignmentKind.Vacation, "VacationBrush", "VacationInkBrush"),
-            (kindPath, AssignmentKind.Sick, "SickBrush", "SickInkBrush")
+            (kindPath, AssignmentKind.Sick, "SickBrush", "SickInkBrush"),
+            (kindPath, AssignmentKind.Blocked, "BlockerBrush", "BlockerInkBrush")
         };
         // Leere Mitarbeiter-Zelle zuletzt, damit sie trotz Standardfarbe neutral bleibt
         if (employeePath is not null)
@@ -539,7 +543,8 @@ public partial class MainWindow : Window
             (employeeId, "Shift1", "Shift1Brush", "Shift1InkBrush"),
             (employeeId, "Shift2", "Shift2Brush", "Shift2InkBrush"),
             (employeeId, "Vacation", "VacationBrush", "VacationInkBrush"),
-            (employeeId, "Sick", "SickBrush", "SickInkBrush"));
+            (employeeId, "Sick", "SickBrush", "SickInkBrush"),
+            (employeeId, "Blocked", "BlockerBrush", "BlockerInkBrush"));
         AddColumnSeparator(style);
         return style;
     }
@@ -823,6 +828,7 @@ public partial class MainWindow : Window
         {
             "Vacation" => new EmployeeDayAssignment(date, employeeId, ShiftType.Shift1, AssignmentKind.Vacation),
             "Sick" => new EmployeeDayAssignment(date, employeeId, ShiftType.Shift1, AssignmentKind.Sick),
+            "Blocked" => new EmployeeDayAssignment(date, employeeId, ShiftType.Shift1, AssignmentKind.Blocked),
             "Shift1" => new EmployeeDayAssignment(date, employeeId, ShiftType.Shift1, AssignmentKind.Work),
             "Shift2" => new EmployeeDayAssignment(date, employeeId, ShiftType.Shift2, AssignmentKind.Work),
             _ => null
@@ -835,8 +841,63 @@ public partial class MainWindow : Window
         }
     }
 
+    private readonly HashSet<DateOnly> _declinedMonthPresets = new();
+
+    private bool OfferMonthPreset(EmployeeDayAssignment source)
+    {
+        if (_declinedMonthPresets.Contains(_month) ||
+            !EmployeeDayAssignmentEditor.IsFirstWeekdayShiftOfMonth(_employeeAssignments.Values, source))
+            return false;
+
+        if (!ShowMonthPreset())
+        {
+            _declinedMonthPresets.Add(_month);
+            return false;
+        }
+
+        return true;
+    }
+
+    // Öffnet den Autofill-Dialog und füllt alle Mo–Fr des angezeigten Monats; true, wenn angewendet.
+    private bool ShowMonthPreset()
+    {
+        var candidates = _employees
+            .Where(employee => employee.Active && EmployeeDayAssignmentEditor.IsFullTime(employee))
+            .OrderBy(employee => employee.Order)
+            .ThenBy(employee => employee.Name)
+            .ToArray();
+        if (candidates.Length < 2)
+            return false;
+
+        var dialog = new MonthPresetWindow(_month, candidates) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Employee1 is null || dialog.Employee2 is null)
+            return false;
+
+        var created = EmployeeDayAssignmentEditor.CreateMonthPreset(
+            _employeeAssignments.Values, _month.Year, _month.Month, dialog.Employee1.Id, dialog.Employee2.Id);
+        foreach (var assignment in created)
+            _employeeAssignments[(assignment.Date, assignment.EmployeeId!)] = assignment;
+        MarkDirty();
+        // Neuaufbau erst nach Ende der Zellbearbeitung, sonst wirft das DataGrid (Refresh während EditItem).
+        Dispatcher.BeginInvoke(() =>
+        {
+            ScheduleGrid.CommitEdit(DataGridEditingUnit.Row, true);
+            RebuildView();
+        }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+        return true;
+    }
+
+    private void MonthPreset_Click(object sender, RoutedEventArgs e)
+    {
+        ScheduleGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+        ShowMonthPreset();
+    }
+
     private void OfferCounterShift(EmployeeDayAssignment source)
     {
+        if (OfferMonthPreset(source))
+            return;
+
         var candidates = EmployeeDayAssignmentEditor.GetCounterShiftCandidates(
             _employeeAssignments.Values, _employees, source);
         if (candidates.Count == 0)
@@ -1071,6 +1132,7 @@ public partial class MainWindow : Window
                 {
                     AssignmentKind.Vacation => "Urlaub",
                     AssignmentKind.Sick => "Krank",
+                    AssignmentKind.Blocked => "Blocker",
                     _ => "Arbeitszeit"
                 };
                 return $"{name} ({kind})";

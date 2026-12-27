@@ -267,6 +267,10 @@ public sealed class ExcelExporter
                     totals[employee.Id][2] += employeeHours;
                     daySick += employeeHours;
                 }
+                else if (employeeAssignmentsForDay.Any(a => a.Kind == AssignmentKind.Blocked))
+                {
+                    sheet.Cell(dayRow, nameColumn).Value = "X";
+                }
 
                 sheet.Cell(dayRow, hoursColumn).Value = employeeHours;
             }

@@ -28,6 +28,8 @@
         <SolidColorBrush x:Key="VacationInkBrush" Color="#1E6B3A"/>
         <SolidColorBrush x:Key="SickBrush" Color="#FFF0D4"/>
         <SolidColorBrush x:Key="SickInkBrush" Color="#8A5A00"/>
+        <SolidColorBrush x:Key="BlockerBrush" Color="#E3E5EA"/>
+        <SolidColorBrush x:Key="BlockerInkBrush" Color="#4A4F5C"/>
         <SolidColorBrush x:Key="WeekendBrush" Color="#F5F6F9"/>
         <SolidColorBrush x:Key="HolidayBrush" Color="#FFF6DC"/>
         <SolidColorBrush x:Key="TodayBrush" Color="#FFF5F6"/>
