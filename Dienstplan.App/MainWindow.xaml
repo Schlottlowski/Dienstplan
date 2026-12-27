@@ -159,7 +159,6 @@
                           CanUserDeleteRows="False"
                           CanUserReorderColumns="False"
                           FrozenColumnCount="1"
-                          PreviewMouseLeftButtonDown="ScheduleGrid_PreviewMouseLeftButtonDown"
                           CellEditEnding="ScheduleGrid_CellEditEnding"/>
             </Border>
 

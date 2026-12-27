@@ -41,6 +41,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        DataGridComboBehavior.Attach(ScheduleGrid);
 
         var databasePath = GetDatabasePath();
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
@@ -435,6 +436,7 @@ public partial class MainWindow : Window
                     UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
                 },
                 ElementStyle = (Style)FindResource("CellCombo"),
+                EditingElementStyle = (Style)FindResource("CellCombo"),
                 CellStyle = CreateMatrixCellStyle(employee.Id),
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star),
                 MinWidth = 120
@@ -573,6 +575,7 @@ public partial class MainWindow : Window
                 UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
             },
             ElementStyle = (Style)FindResource("CellCombo"),
+            EditingElementStyle = (Style)FindResource("CellCombo"),
             CellStyle = cellStyle,
             Width = new DataGridLength(1, DataGridLengthUnitType.Star),
             MinWidth = 130
@@ -596,6 +599,7 @@ public partial class MainWindow : Window
                 UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
             },
             ElementStyle = (Style)FindResource("CellCombo"),
+            EditingElementStyle = (Style)FindResource("CellCombo"),
             CellStyle = cellStyle,
             Width = new DataGridLength(110)
         };
@@ -775,62 +779,6 @@ public partial class MainWindow : Window
         var total = calculator.CalculatePeriod(days);
         HoursSummaryText.Text =
             $"Monatssumme: {total.TotalHours:0.##} h (gearbeitet {total.WorkedHours:0.##} h, Urlaub {total.VacationHours:0.##} h, Krank {total.SickHours:0.##} h)";
-    }
-
-    // Öffnet Dropdown-Zellen mit dem ersten Klick: Zelle in den Edit-Modus versetzen und ComboBox aufklappen.
-    private void ScheduleGrid_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        if (e.OriginalSource is not DependencyObject source)
-            return;
-
-        var cell = FindAncestor<DataGridCell>(source);
-        if (cell is null || cell.IsEditing || cell.IsReadOnly ||
-            cell.Column is not DataGridComboBoxColumn ||
-            FindAncestor<System.Windows.Controls.Primitives.DataGridColumnHeader>(source) is not null)
-            return;
-
-        e.Handled = true;
-        ScheduleGrid.SelectedItem = cell.DataContext;
-        ScheduleGrid.CurrentCell = new DataGridCellInfo(cell);
-        cell.Focus();
-        if (!ScheduleGrid.BeginEdit())
-            return;
-
-        Dispatcher.BeginInvoke(() =>
-        {
-            if (FindDescendant<ComboBox>(cell) is { } combo)
-            {
-                combo.Focus();
-                combo.DropDownClosed += (_, _) => Dispatcher.BeginInvoke(() =>
-                {
-                    if (cell.IsEditing)
-                        ScheduleGrid.CommitEdit(DataGridEditingUnit.Cell, true);
-                }, System.Windows.Threading.DispatcherPriority.Background);
-                combo.IsDropDownOpen = true;
-            }
-        }, System.Windows.Threading.DispatcherPriority.Input);
-    }
-
-    private static T? FindAncestor<T>(DependencyObject? element) where T : DependencyObject
-    {
-        while (element is not null and not T)
-            element = element is Visual or System.Windows.Media.Media3D.Visual3D
-                ? VisualTreeHelper.GetParent(element)
-                : LogicalTreeHelper.GetParent(element);
-        return element as T;
-    }
-
-    private static T? FindDescendant<T>(DependencyObject parent) where T : DependencyObject
-    {
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-        {
-            var child = VisualTreeHelper.GetChild(parent, i);
-            if (child is T match)
-                return match;
-            if (FindDescendant<T>(child) is { } nested)
-                return nested;
-        }
-        return null;
     }
 
     private void ScheduleGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)

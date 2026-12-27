@@ -57,6 +57,7 @@ public sealed class EmployeeManagerWindow : Window
 
     private void BuildLayout()
     {
+        DataGridComboBehavior.Attach(_grid);
         _grid.Columns.Add(new DataGridTextColumn
         {
             Header = "ID",
