@@ -36,21 +36,53 @@ Die Desktop-Anwendung starten:
 dotnet run --project .\Dienstplan.App\Dienstplan.App.csproj
 ```
 
-Eine portable x64-Version fuer Windows erzeugen:
+Eine portable x64-Version fuer Windows erzeugen (self-contained, .NET-Runtime
+enthalten, keine Installation, keine Adminrechte):
 
 ```powershell
-dotnet publish .\Dienstplan.App\Dienstplan.App.csproj `
-  --configuration Release `
-  --runtime win-x64 `
-  --self-contained true `
-  --output .\artifacts\publish-win-x64
+.\scripts\Publish-Portable.ps1          # Ordner + ZIP unter artifacts\
+.\scripts\Publish-Portable.ps1 -NoZip   # nur Ordner
 ```
 
 Die resultierende EXE steht unter
-`artifacts\publish-win-x64\Dienstplan.App.exe`. Die SQLite-Datenbank wird unter
-`%LOCALAPPDATA%\Dienstplan\dienstplan.sqlite` gespeichert. Die Vorlage
+`artifacts\publish-win-x64\Dienstplan.App.exe`, das ZIP unter
+`artifacts\Dienstplan-portable-win-x64.zip` (ca. 65 MB; `artifacts/` ist per
+`.gitignore` ausgeschlossen). Die Vorlage
 `Dienstplan_Template_Makros_Repariert.xlsm` wird fuer Build und Publish
 automatisch mit dem Programm ausgegeben.
+
+## Portable Nutzung und Datenpfad
+
+- ZIP auf dem Ziel-PC in einen beliebigen, beschreibbaren Ordner entpacken und
+  `Dienstplan.App.exe` starten.
+- Die SQLite-Datenbank (`dienstplan.sqlite`, plus `-wal`/`-shm`) liegt standardmaessig unter
+  `%LOCALAPPDATA%\Dienstplan\` (pro Windows-Benutzer, nicht im Programmordner).
+- Optional kann ueber die Umgebungsvariable `DIENSTPLAN_DATA_DIR` ein anderer Datenordner
+  gesetzt werden (z. B. `set DIENSTPLAN_DATA_DIR=D:\Dienstplan-Daten` vor dem Start).
+  Der Ordner wird bei Bedarf angelegt. Eine Auswahl per Dialog beim ersten Start gibt es
+  noch nicht (offen). Die Variable kann zudem lokal fuer Tests genutzt werden.
+- Die Datenbank bei Umzug auf einen anderen PC manuell mitkopieren (App vorher schliessen).
+- SQLite-WAL erfordert ein lokales Dateisystem; Netzlaufwerke als Datenordner vermeiden.
+
+## Ziel-PC-Pruefliste
+
+- [ ] Windows 10/11 x64 (keine .NET-Installation noetig)
+- [ ] ZIP entpackt, Start ohne Adminrechte moeglich
+- [ ] SmartScreen: Die EXE ist nicht signiert. Bei der Meldung „Der Computer wurde durch
+      Windows geschuetzt“ → „Weitere Informationen“ → „Trotzdem ausfuehren“; bei ZIP aus
+      dem Internet/Share ggf. vorher Eigenschaften → „Zulassen“ (Mark of the Web) oder
+      IT-Freigabe/AppLocker-Ausnahme einholen
+- [ ] Schreibrechte: Datenordner (Standard `%LOCALAPPDATA%\Dienstplan`) beschreibbar;
+      nach dem Start entsteht `dienstplan.sqlite`, nach Aenderung/Schliessen bleibt Datenstand erhalten
+- [ ] Excel 2016 (Office Pro Plus): Excel-Export oeffnet in Excel, Monatsblaetter korrekt
+- [ ] Outlook 2016 (klassisch, per COM): „Excel-Export“ → Outlook-Entwurf mit Anhang,
+      An/Cc/Betreff/Text korrekt, nichts wird gesendet; Outlook und App mit gleichem Benutzer/gleicher
+      Rechteebene (nicht eine erhoeht) starten
+- [ ] Excel-Erstuebernahme mit den echten Dienstplan- und Veranstaltungs-Arbeitsmappen:
+      Ergebnis mit dem Original vergleichen
+- [ ] Ergebnis (Datum, PC, Versionen, Abweichungen) hier bzw. im Issue #5 dokumentieren
+
+Stand: Pruefung auf dem Ziel-PC steht noch aus.
 
 Über „Excel-Erstübernahme“ kann die bestehende Arbeitsmappe einmalig eingelesen werden.
 Mitarbeitende, Ferien, Schulkinowochen und Einstellungen werden übernommen;

@@ -24,15 +24,26 @@ public partial class MainWindow : Window
     private ShiftPlanEngine _engine = null!;
     private bool _isMatrixView;
 
+    // DIENSTPLAN_DATA_DIR überschreibt den Standardordner (%LOCALAPPDATA%\Dienstplan), z. B. für Laufwerks-/Share-Betrieb.
+    private static string GetDatabasePath()
+    {
+        var folder = Environment.GetEnvironmentVariable("DIENSTPLAN_DATA_DIR");
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            folder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Dienstplan");
+        }
+
+        return Path.Combine(Path.GetFullPath(folder), "dienstplan.sqlite");
+    }
+
     public MainWindow()
     {
         InitializeComponent();
 
-        var appFolder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Dienstplan");
-        Directory.CreateDirectory(appFolder);
-        var databasePath = Path.Combine(appFolder, "dienstplan.sqlite");
+        var databasePath = GetDatabasePath();
+        Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
         _database = new AppDatabase(databasePath);
         _month = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1);
         _isMatrixView = _database.GetMetadata("schedule_view") == "matrix";
@@ -1042,10 +1053,7 @@ public partial class MainWindow : Window
 
     private void ChooseDatabaseFolder_Click(object sender, RoutedEventArgs e)
     {
-        var path = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Dienstplan",
-            "dienstplan.sqlite");
+        var path = GetDatabasePath();
         MessageBox.Show(
             $"Die lokale Datenbank liegt unter:\n{path}",
             "Datenordner",
