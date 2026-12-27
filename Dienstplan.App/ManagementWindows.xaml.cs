@@ -358,6 +358,8 @@ public sealed class SettingsWindow : Window
         if (TryTime(_schoolStart, out var schoolStart)) settings.SchoolCinemaShift1Start = schoolStart;
         if (int.TryParse(_warningThreshold.Text, out var threshold))
             settings.WarningThresholdMinutes = Math.Max(0, threshold);
+        if (decimal.TryParse(_vacationHours.Text, out var vacation) && vacation >= 0) settings.VacationHours = vacation;
+        if (decimal.TryParse(_sickHours.Text, out var sick) && sick >= 0) settings.SickHours = sick;
         settings.OutlookCcRecipients = string.Join("; ", OutlookDraftBuilder.SplitAddresses(_outlookCc.Text));
         _database.SaveSettings(settings);
         DialogResult = true;
