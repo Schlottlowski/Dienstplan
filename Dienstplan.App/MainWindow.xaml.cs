@@ -54,6 +54,23 @@ public partial class MainWindow : Window
         SeedDefaultEmployees();
         LoadMonth();
         Loaded += (_, _) => RunEventImport(interactive: false);
+        Loaded += async (_, _) => await CheckHolidaysForYearChangeAsync();
+    }
+
+    // Jahreswechsel: fehlen Ferien für das aktuelle (ab November auch nächste) Jahr, wird still online abgefragt.
+    private async Task CheckHolidaysForYearChangeAsync()
+    {
+        var today = DateTime.Today;
+        var holidays = _database.LoadHolidays();
+        var missing = new[] { today.Year, today.Month >= 11 ? today.Year + 1 : today.Year }
+            .FirstOrDefault(year => !SchoolHolidayClient.HasHolidaysInYear(holidays, year));
+        if (missing == 0)
+            return;
+        if (await HolidayWindow.FetchAndConfirmAsync(this, _database, missing, silent: true))
+        {
+            ScheduleGrid.CommitEdit(DataGridEditingUnit.Row, true);
+            LoadMonth();
+        }
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)

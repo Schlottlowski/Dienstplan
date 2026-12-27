@@ -334,7 +334,7 @@ public sealed class HolidayWindow : Window
     {
         _database = database;
         Title = "Ferien";
-        Width = 620;
+        Width = 780;
         Height = 500;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         DialogStyle.Apply(this);
@@ -347,6 +347,20 @@ public sealed class HolidayWindow : Window
         add.Click += Add_Click;
         var remove = new Button { Content = "Entfernen", Margin = new Thickness(8, 0, 0, 0) };
         remove.Click += Remove_Click;
+        var online = new Button { Content = "Aus Internet laden", Margin = new Thickness(8, 0, 0, 0) };
+        online.Click += async (_, _) =>
+        {
+            online.IsEnabled = false;
+            try
+            {
+                await FetchAndConfirmAsync(this, _database, DateTime.Today.Year, silent: false);
+                Reload();
+            }
+            finally
+            {
+                online.IsEnabled = true;
+            }
+        };
         var input = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
         input.Children.Add(_name);
         input.Children.Add(_from);
@@ -354,6 +368,7 @@ public sealed class HolidayWindow : Window
         input.Children.Add(_to);
         input.Children.Add(add);
         input.Children.Add(remove);
+        input.Children.Add(online);
 
         var body = new DockPanel();
         DockPanel.SetDock(input, Dock.Bottom);
@@ -406,6 +421,26 @@ public sealed class HolidayWindow : Window
             $"Ferien {row.Holiday.Name}", $"{row.Holiday.From:dd.MM.yyyy}–{row.Holiday.To:dd.MM.yyyy}", "",
             "manuell", "Nutzer");
         Reload();
+    }
+
+    // Ruft Ferien online ab; bei Offline/Fehler bleibt die App nutzbar (manuelle Erfassung).
+    public static async Task<bool> FetchAndConfirmAsync(Window owner, AppDatabase database, int year, bool silent)
+    {
+        var (from, to) = SchoolHolidayClient.RangeFor(year);
+        var result = await new SchoolHolidayClient().FetchAsync(from, to);
+        if (!result.IsSuccess)
+        {
+            if (!silent)
+                MessageBox.Show(owner, result.Message, "Ferien", MessageBoxButton.OK, MessageBoxImage.Information);
+            return false;
+        }
+
+        var merged = SchoolHolidayClient.MergeWithExisting(database.LoadHolidays(), result.Holidays, from, to);
+        var changed = ConfirmAndApplyImport(owner, database, merged);
+        if (!changed && !silent)
+            MessageBox.Show(owner, "Die Ferien sind bereits aktuell.", "Ferien",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        return changed;
     }
 
     // Einstiegspunkt für den Internetabruf: Änderungen werden erst nach Bestätigung angewendet.

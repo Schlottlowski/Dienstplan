@@ -88,6 +88,17 @@ Stand: Pruefung auf dem Ziel-PC steht noch aus.
 Mitarbeitende, Ferien, Schulkinowochen und Einstellungen werden übernommen;
 bereits eingetragene Schichten werden nicht importiert.
 
+## Ferien aus dem Internet
+
+Bayerische Schulferien (Region `DE-BY`) werden über die freie
+[OpenHolidays API](https://openholidaysapi.org) (kein API-Key; übertragen werden nur
+Region und Zeitraum) abgerufen: automatisch beim Start, wenn für das aktuelle Jahr
+(ab November auch das Folgejahr) keine Ferien vorhanden sind, oder über „Ferien" →
+„Aus Internet laden" (aktuelles + Folgejahr). Änderungen werden erst nach
+Bestätigung übernommen, manuelle Einträge bleiben erhalten. Bei fehlender
+Verbindung/Fehler erscheint nur eine Meldung (beim Autostart keine); die manuelle
+Erfassung funktioniert weiter. Lizenz der Daten: siehe Hinweise der OpenHolidays API.
+
 ## Excel-Export
 
 „Excel-Export“ fragt zuerst den Zeitraum ab: Standard (aktueller + Folgemonat),
