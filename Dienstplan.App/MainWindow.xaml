@@ -92,8 +92,8 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <DockPanel Grid.Row="0" Margin="0,0,0,14">
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+            <WrapPanel Grid.Row="0" Margin="0,0,0,14" Orientation="Horizontal">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,24,6">
                     <Button Style="{StaticResource IconButton}" Content="&#xE76B;" Click="PreviousMonth_Click" ToolTip="Vorheriger Monat"/>
                     <TextBlock x:Name="MonthTitle" MinWidth="190" TextAlignment="Center" VerticalAlignment="Center"
                                FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}"/>
@@ -101,7 +101,7 @@
                     <Button Content="Heute" Margin="12,0,0,0" Click="Today_Click"/>
                 </StackPanel>
 
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,6">
                     <Border x:Name="DirtyBadge" Visibility="Collapsed" Background="{StaticResource SickBrush}"
                             CornerRadius="12" Padding="10,4" Margin="0,0,12,0" VerticalAlignment="Center">
                         <TextBlock Text="● Ungespeichert" Foreground="{StaticResource SickInkBrush}" FontSize="12" FontWeight="SemiBold"/>
@@ -132,10 +132,10 @@
                     <Button Content="Excel-Export" Margin="0,0,8,0" Click="ExportExcel_Click"/>
                     <Button Content="Speichern" Style="{StaticResource AccentButton}" Click="Save_Click"/>
                 </StackPanel>
-            </DockPanel>
+            </WrapPanel>
 
             <!-- Legende -->
-            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="2,0,0,10">
+            <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="2,0,0,10">
                 <Border Background="{StaticResource Shift1Brush}" CornerRadius="10" Padding="10,3" Margin="0,0,8,0">
                     <TextBlock Text="Schicht 1" FontSize="12" Foreground="{StaticResource Shift1InkBrush}"/>
                 </Border>
@@ -150,7 +150,7 @@
                 </Border>
                 <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center"
                            Text="● Veranstaltung   ⚠ Warnung   Wochenenden grau hinterlegt"/>
-            </StackPanel>
+            </WrapPanel>
 
             <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0" ClipToBounds="True">
                 <DataGrid x:Name="ScheduleGrid"
@@ -159,13 +159,14 @@
                           CanUserDeleteRows="False"
                           CanUserReorderColumns="False"
                           FrozenColumnCount="1"
+                          PreviewMouseLeftButtonDown="ScheduleGrid_PreviewMouseLeftButtonDown"
                           CellEditEnding="ScheduleGrid_CellEditEnding"/>
             </Border>
 
             <DockPanel Grid.Row="3" Margin="4,10,4,0">
-                <TextBlock x:Name="WarningSummaryText" DockPanel.Dock="Right" Style="{StaticResource Caption}"/>
-                <TextBlock x:Name="HoursSummaryText" DockPanel.Dock="Right" Margin="0,0,16,0" Style="{StaticResource Caption}"/>
-                <TextBlock x:Name="StatusText" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="WarningSummaryText" DockPanel.Dock="Right" Style="{StaticResource Caption}" Margin="0,0,0,0"/>
+                <TextBlock x:Name="HoursSummaryText" DockPanel.Dock="Right" Margin="0,0,16,0" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                <TextBlock x:Name="StatusText" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
             </DockPanel>
         </Grid>
 
