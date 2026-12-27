@@ -118,6 +118,30 @@ public partial class MainWindow : Window
         WarningColumn.Width = show ? new GridLength(330) : new GridLength(0);
     }
 
+    private bool _sidebarCollapsed;
+
+    private void ToggleSidebar_Click(object sender, RoutedEventArgs e)
+    {
+        _sidebarCollapsed = !_sidebarCollapsed;
+        var labelVisibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+
+        SidebarColumn.Width = new GridLength(_sidebarCollapsed ? 72 : 232);
+        foreach (UIElement element in new UIElement[]
+                 { BrandText, MenuHeader, PlanLabel, WarningsLabel, EmployeesLabel, SettingsLabel, DatabaseLabel, SidebarToggleLabel })
+            element.Visibility = labelVisibility;
+
+        WarningsNavContent.Width = _sidebarCollapsed ? 26 : 170;
+        foreach (var (button, iconWidth) in new[]
+                 {
+                     (PlanNavigationButton, 26), (WarningsNavigationButton, 26), (EmployeesNavigationButton, 26),
+                     (SettingsNavigationButton, 26), (DatabaseNavigationButton, 22), (SidebarToggleButton, 22),
+                 })
+            button.Padding = _sidebarCollapsed ? new Thickness((44 - iconWidth) / 2.0, 0, 0, 0) : new Thickness(14, 0, 14, 0);
+
+        SidebarToggleIcon.Text = _sidebarCollapsed ? "\uE76C" : "\uE76B";
+        SidebarToggleButton.ToolTip = _sidebarCollapsed ? "Navigation ausklappen" : "Navigation einklappen";
+    }
+
     private void More_Click(object sender, RoutedEventArgs e)
     {
         MoreButton.ContextMenu.PlacementTarget = MoreButton;
@@ -160,13 +184,9 @@ public partial class MainWindow : Window
         if (DirtyBadge.Visibility != Visibility.Visible)
             return true;
 
-        var answer = MessageBox.Show(
-            this,
-            "Es gibt ungespeicherte Änderungen. Möchten Sie diese speichern?",
-            "Änderungen speichern?",
-            MessageBoxButton.YesNoCancel,
-            MessageBoxImage.Question,
-            MessageBoxResult.Yes);
+        var dialog = new SaveChangesWindow { Owner = this };
+        dialog.ShowDialog();
+        var answer = dialog.Result;
         if (answer == MessageBoxResult.Cancel)
             return false;
         if (answer == MessageBoxResult.Yes)
@@ -437,6 +457,9 @@ public partial class MainWindow : Window
         }
 
         ScheduleGrid.Columns.Clear();
+        // Zeilen wachsen nur, wenn eine angepasste Zeit als zweite Zeile angezeigt wird
+        ScheduleGrid.RowHeight = double.NaN;
+        ScheduleGrid.MinRowHeight = 38;
         ScheduleGrid.RowStyle = CreateRowStyle("[__Weekend]", "[__Holiday]", "[__Today]");
         var dateColumn = CreateDateColumn("DateCellMatrix");
         var dateCellStyle = new Style(typeof(DataGridCell), (Style)FindResource(typeof(DataGridCell)));
@@ -605,9 +628,32 @@ public partial class MainWindow : Window
         border.SetValue(FrameworkElement.SnapsToDevicePixelsProperty, true);
 
         var grid = new FrameworkElementFactory(typeof(Grid));
+        var stack = new FrameworkElementFactory(typeof(StackPanel));
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
         presenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        grid.AppendChild(presenter);
+        stack.AppendChild(presenter);
+
+        var line = new FrameworkElementFactory(typeof(DockPanel), "TimeLine");
+        line.SetValue(FrameworkElement.MarginProperty, new Thickness(10, 0, 6, 3));
+        line.SetValue(UIElement.VisibilityProperty, Visibility.Collapsed);
+
+        var lineButton = new FrameworkElementFactory(typeof(Button));
+        lineButton.SetValue(FrameworkElement.StyleProperty, FindResource("CellIconButton"));
+        lineButton.SetValue(ContentControl.ContentProperty, "\uE916");
+        lineButton.SetValue(FrameworkElement.ToolTipProperty, "Zeiten anpassen");
+        lineButton.SetValue(DockPanel.DockProperty, Dock.Right);
+        line.AppendChild(lineButton);
+
+        var label = new FrameworkElementFactory(typeof(TextBlock));
+        label.SetBinding(TextBlock.TextProperty, new Binding($"[{MatrixTimeColumn(employeeId)}]") { Mode = BindingMode.OneWay });
+        label.SetValue(TextBlock.FontSizeProperty, 10.5);
+        label.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+        label.SetValue(TextBlock.ForegroundProperty, FindResource("MutedBrush"));
+        label.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        label.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        line.AppendChild(label);
+        stack.AppendChild(line);
+        grid.AppendChild(stack);
 
         // Rechts neben dem Dropdown-Pfeil der ComboBox (Padding 26)
         var overlay = new FrameworkElementFactory(typeof(StackPanel));
@@ -615,15 +661,6 @@ public partial class MainWindow : Window
         overlay.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Right);
         overlay.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         overlay.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 28, 0));
-
-        var label = new FrameworkElementFactory(typeof(TextBlock));
-        label.SetBinding(TextBlock.TextProperty, new Binding($"[{MatrixTimeColumn(employeeId)}]") { Mode = BindingMode.OneWay });
-        label.SetValue(TextBlock.FontSizeProperty, 11.0);
-        label.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
-        label.SetValue(UIElement.IsHitTestVisibleProperty, false);
-        label.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        label.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 2, 0));
-        overlay.AppendChild(label);
 
         var button = new FrameworkElementFactory(typeof(Button), "TimeButton");
         button.SetValue(FrameworkElement.StyleProperty, FindResource("CellIconButton"));
@@ -638,6 +675,14 @@ public partial class MainWindow : Window
         var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
         hover.Setters.Add(new Setter(UIElement.OpacityProperty, 1.0, "TimeButton"));
         template.Triggers.Add(hover);
+        var hasTime = new DataTrigger
+        {
+            Binding = new Binding($"[{MatrixTimeColumn(employeeId)}]") { Converter = new NonEmptyStringConverter() },
+            Value = true
+        };
+        hasTime.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible, "TimeLine"));
+        hasTime.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed, "TimeButton"));
+        template.Triggers.Add(hasTime);
         var notWork = new DataTrigger
         {
             Binding = new Binding($"[{MatrixWorkColumn(employeeId)}]"),
@@ -1835,3 +1880,12 @@ public sealed record WarningRow(
     ShiftType? Shift,
     string Message,
     string DateText);
+
+internal sealed class NonEmptyStringConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
+        !string.IsNullOrEmpty(value as string);
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
+        throw new NotSupportedException();
+}

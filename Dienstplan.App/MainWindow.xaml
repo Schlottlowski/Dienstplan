@@ -13,7 +13,7 @@
         UseLayoutRounding="True">
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="232"/>
+            <ColumnDefinition x:Name="SidebarColumn" Width="232"/>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition x:Name="WarningColumn" Width="330"/>
         </Grid.ColumnDefinitions>
@@ -27,7 +27,7 @@
                             <TextBlock Text="&#xE787;" FontFamily="{StaticResource IconFont}" FontSize="16"
                                        Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                        <StackPanel x:Name="BrandText" Margin="12,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="Dienstplan" Foreground="White" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock Text="Kino-Schichtplanung" Foreground="{StaticResource SidebarMutedBrush}" FontSize="11"/>
                         </StackPanel>
@@ -35,29 +35,36 @@
                 </StackPanel>
 
                 <StackPanel DockPanel.Dock="Bottom" Margin="14,16,14,20">
-                    <Button Style="{StaticResource NavButton}" Click="ChooseDatabaseFolder_Click" Margin="0">
+                    <Button x:Name="SidebarToggleButton" Style="{StaticResource NavButton}" Click="ToggleSidebar_Click"
+                            Margin="0,0,0,4" ToolTip="Navigation einklappen">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="SidebarToggleIcon" Text="&#xE76B;" FontFamily="{StaticResource IconFont}" Width="22" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="SidebarToggleLabel" Text="Einklappen" FontSize="13"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="DatabaseNavigationButton" Style="{StaticResource NavButton}" Click="ChooseDatabaseFolder_Click" Margin="0" ToolTip="Datenordner">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource IconFont}" Width="22" VerticalAlignment="Center"/>
-                            <TextBlock Text="Datenordner" FontSize="13"/>
+                            <TextBlock x:Name="DatabaseLabel" Text="Datenordner" FontSize="13"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>
 
                 <StackPanel Margin="14,0">
-                    <TextBlock Text="MENÜ" Foreground="{StaticResource SidebarMutedBrush}" FontSize="11"
+                    <TextBlock x:Name="MenuHeader" Text="MENÜ" Foreground="{StaticResource SidebarMutedBrush}" FontSize="11"
                                FontWeight="SemiBold" Margin="14,0,0,8"/>
-                    <Button x:Name="PlanNavigationButton" Tag="Active" Style="{StaticResource NavButton}">
+                    <Button x:Name="PlanNavigationButton" Tag="Active" Style="{StaticResource NavButton}" ToolTip="Plan">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE787;" FontFamily="{StaticResource IconFont}" Width="26" VerticalAlignment="Center"/>
-                            <TextBlock Text="Plan"/>
+                            <TextBlock x:Name="PlanLabel" Text="Plan"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="WarningsNavigationButton" Style="{StaticResource NavButton}"
-                            Click="ToggleWarnings_Click">
-                        <DockPanel LastChildFill="False" Width="170">
+                            Click="ToggleWarnings_Click" ToolTip="Warnungen">
+                        <DockPanel x:Name="WarningsNavContent" LastChildFill="False" Width="170">
                             <TextBlock DockPanel.Dock="Left" Text="&#xE7BA;" FontFamily="{StaticResource IconFont}"
                                        Width="26" VerticalAlignment="Center"/>
-                            <TextBlock DockPanel.Dock="Left" Text="Warnungen"/>
+                            <TextBlock x:Name="WarningsLabel" DockPanel.Dock="Left" Text="Warnungen"/>
                             <Border x:Name="WarningBadge" DockPanel.Dock="Right" Background="{StaticResource AccentBrush}"
                                     CornerRadius="9" MinWidth="20" Height="20" Padding="6,0" Visibility="Collapsed">
                                 <TextBlock x:Name="WarningBadgeText" Foreground="White" FontSize="11" FontWeight="SemiBold"
@@ -66,17 +73,17 @@
                         </DockPanel>
                     </Button>
                     <Button x:Name="EmployeesNavigationButton" Style="{StaticResource NavButton}"
-                            Click="OpenEmployees_Click">
+                            Click="OpenEmployees_Click" ToolTip="Mitarbeitende">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE716;" FontFamily="{StaticResource IconFont}" Width="26" VerticalAlignment="Center"/>
-                            <TextBlock Text="Mitarbeitende"/>
+                            <TextBlock x:Name="EmployeesLabel" Text="Mitarbeitende"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="SettingsNavigationButton" Style="{StaticResource NavButton}"
-                            Click="OpenSettings_Click">
+                            Click="OpenSettings_Click" ToolTip="Einstellungen">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" Width="26" VerticalAlignment="Center"/>
-                            <TextBlock Text="Einstellungen"/>
+                            <TextBlock x:Name="SettingsLabel" Text="Einstellungen"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>
