@@ -142,6 +142,9 @@ PDF-Bibliothek (Lizenz prüfen, z. B. QuestPDF). Empfehlung: erst nach Abschluss
 des Excel-/Outlook-Workflows entscheiden.
 
 Die Dienstplanansicht startet standardmäßig in der Schichtansicht. Über
+„Mitarbeitende“ (Seitenleiste) → „Neuer Mitarbeiter“ werden Mitarbeitende angelegt
+(Name Pflicht und eindeutig, Rolle Vollzeit/Aushilfe, Reihenfolge, E-Mail); Schichtansicht,
+Matrix und Auswahllisten werden danach aktualisiert.
 „Zur Mitarbeitenden-Matrix“ lässt sich zur Matrix wechseln; die Auswahl der
 Ansicht bleibt gespeichert.
 

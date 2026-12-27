@@ -38,7 +38,7 @@ public sealed class EmployeeManagerWindow : Window
     private readonly DataGrid _grid = new()
     {
         AutoGenerateColumns = false,
-        CanUserAddRows = true,
+        CanUserAddRows = false,
         CanUserDeleteRows = false
     };
 
@@ -97,7 +97,7 @@ public sealed class EmployeeManagerWindow : Window
         header.Children.Add(new TextBlock { Text = "Mitarbeitende", FontSize = 20, FontWeight = FontWeights.SemiBold });
         header.Children.Add(new TextBlock
         {
-            Text = "Neue Zeile am Tabellenende ergänzen; leere Namen werden ignoriert.",
+            Text = "Mit „Neuer Mitarbeiter“ eine Zeile ergänzen; Name ist Pflicht und muss eindeutig sein.",
             Style = (Style)FindResource("Caption"),
             Margin = new Thickness(0, 2, 0, 0)
         });
@@ -108,9 +108,12 @@ public sealed class EmployeeManagerWindow : Window
             Margin = new Thickness(0, 16, 0, 0)
         };
         DockPanel.SetDock(buttons, Dock.Bottom);
+        var add = new Button { Content = "Neuer Mitarbeiter", Margin = new Thickness(0, 0, 8, 0) };
+        add.Click += Add_Click;
         var cancel = new Button { Content = "Abbrechen", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
         var save = new Button { Content = "Speichern", IsDefault = true, Style = (Style)FindResource("AccentButton") };
         save.Click += Save_Click;
+        buttons.Children.Add(add);
         buttons.Children.Add(cancel);
         buttons.Children.Add(save);
         panel.Children.Add(header);
@@ -170,12 +173,36 @@ public sealed class EmployeeManagerWindow : Window
         }
     }
 
+    private void Add_Click(object sender, RoutedEventArgs e)
+    {
+        _grid.CommitEdit(DataGridEditingUnit.Row, true);
+        var order = _rows.Select(item => item.Order).DefaultIfEmpty(0).Max() + 1;
+        var row = new EmployeeEditRow("", "", "Vollzeit", order, "", true);
+        _rows.Add(row);
+        _grid.SelectedItem = row;
+        _grid.CurrentCell = new DataGridCellInfo(row, _grid.Columns[1]);
+        _grid.ScrollIntoView(row);
+        _grid.Focus();
+        _grid.BeginEdit();
+    }
+
     private void Save_Click(object sender, RoutedEventArgs e)
     {
+        if (!_grid.CommitEdit(DataGridEditingUnit.Row, true))
+            return;
+
+        var errors = EmployeeValidator.Validate(_rows
+            .Select(row => new Employee(row.Id, row.Name, row.Active, row.Role, row.Order, row.Email))
+            .ToArray());
+        if (errors.Count > 0)
+        {
+            MessageBox.Show(string.Join(Environment.NewLine, errors), "Mitarbeitende",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         foreach (var row in _rows)
         {
-            if (string.IsNullOrWhiteSpace(row.Name))
-                continue;
             var savedId = _database.SaveEmployee(new Employee(
                 row.Id,
                 row.Name.Trim(),
