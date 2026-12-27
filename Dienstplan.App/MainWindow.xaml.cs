@@ -407,7 +407,12 @@ public partial class MainWindow : Window
                         AssignmentKind.Vacation => "Vacation",
                         AssignmentKind.Sick => "Sick",
                         AssignmentKind.Blocked => "Blocked",
-                        _ => assignment.Shift == ShiftType.Shift2 ? "Shift2" : "Shift1"
+                        _ => assignment.Shift switch
+                        {
+                            ShiftType.Both => "Both",
+                            ShiftType.Shift2 => "Shift2",
+                            _ => "Shift1"
+                        }
                     };
                 else
                     row[employee.Id] = "";
@@ -455,6 +460,7 @@ public partial class MainWindow : Window
         new("", ""),
         new("Shift1", "Schicht 1"),
         new("Shift2", "Schicht 2"),
+        new("Both", "Beide"),
         new("Vacation", "Urlaub"),
         new("Sick", "Krank"),
         new("Blocked", "Blocker")
@@ -545,6 +551,7 @@ public partial class MainWindow : Window
         var style = CreateCellStyle(null, null,
             (employeeId, "Shift1", "Shift1Brush", "Shift1InkBrush"),
             (employeeId, "Shift2", "Shift2Brush", "Shift2InkBrush"),
+            (employeeId, "Both", "BothBrush", "BothInkBrush"),
             (employeeId, "Vacation", "VacationBrush", "VacationInkBrush"),
             (employeeId, "Sick", "SickBrush", "SickInkBrush"),
             (employeeId, "Blocked", "BlockerBrush", "BlockerInkBrush"));
@@ -633,13 +640,8 @@ public partial class MainWindow : Window
     }
 
     private string GetEmployeeId(DateOnly date, ShiftType shift)
-    {
-        return _employeeAssignments.Values
-            .Where(item => item.Date == date && item.Shift == shift)
-            .OrderBy(item => GetEmployeeOrder(item.EmployeeId))
-            .Select(item => item.EmployeeId)
-            .FirstOrDefault() ?? "";
-    }
+        => EmployeeDayAssignmentEditor.FindSlotEmployeeId(
+            _employeeAssignments.Values, date, shift, GetEmployeeOrder) ?? "";
 
     private int GetEmployeeOrder(string? employeeId)
     {
@@ -834,6 +836,7 @@ public partial class MainWindow : Window
             "Blocked" => new EmployeeDayAssignment(date, employeeId, ShiftType.Shift1, AssignmentKind.Blocked),
             "Shift1" => new EmployeeDayAssignment(date, employeeId, ShiftType.Shift1, AssignmentKind.Work),
             "Shift2" => new EmployeeDayAssignment(date, employeeId, ShiftType.Shift2, AssignmentKind.Work),
+            "Both" => new EmployeeDayAssignment(date, employeeId, ShiftType.Both, AssignmentKind.Work),
             _ => null
         };
 
@@ -957,8 +960,28 @@ public partial class MainWindow : Window
             .Where(shift => GetEmployeeId(row.Date, shift) !=
                             (shift == ShiftType.Shift1 ? row.Shift1Employee : row.Shift2Employee))
             .ToArray();
-        ApplyShiftAssignment(row.Date, ShiftType.Shift1, row.Shift1Employee, row.Shift1Kind);
-        ApplyShiftAssignment(row.Date, ShiftType.Shift2, row.Shift2Employee, row.Shift2Kind);
+        foreach (var key in _employeeAssignments
+                     .Where(item => item.Key.Date == row.Date && item.Value.Shift == ShiftType.Both)
+                     .Select(item => item.Key)
+                     .ToArray())
+            _employeeAssignments.Remove(key);
+
+        // Derselbe Mitarbeiter in Schicht 1 und 2 (jeweils Arbeitszeit) entspricht "Beide".
+        if (!string.IsNullOrWhiteSpace(row.Shift1Employee) &&
+            row.Shift1Employee == row.Shift2Employee &&
+            row.Shift1Kind == AssignmentKind.Work &&
+            row.Shift2Kind == AssignmentKind.Work)
+        {
+            ApplyShiftAssignment(row.Date, ShiftType.Shift1, "", AssignmentKind.Work);
+            ApplyShiftAssignment(row.Date, ShiftType.Shift2, "", AssignmentKind.Work);
+            _employeeAssignments[(row.Date, row.Shift1Employee)] =
+                new EmployeeDayAssignment(row.Date, row.Shift1Employee, ShiftType.Both, AssignmentKind.Work);
+        }
+        else
+        {
+            ApplyShiftAssignment(row.Date, ShiftType.Shift1, row.Shift1Employee, row.Shift1Kind);
+            ApplyShiftAssignment(row.Date, ShiftType.Shift2, row.Shift2Employee, row.Shift2Kind);
+        }
         foreach (var assignment in _employeeAssignments.Values
                      .Where(a => a.Date == row.Date && a.Shift is { } shift && changed.Contains(shift))
                      .ToArray())
@@ -1195,7 +1218,7 @@ public partial class MainWindow : Window
     private string DescribeAssignment(IEnumerable<EmployeeDayAssignment> items, DateOnly date, ShiftType shift)
     {
         var parts = items
-            .Where(item => item.Date == date && item.Shift == shift && item.EmployeeId is not null)
+            .Where(item => item.Date == date && item.Shift.Covers(shift) && item.EmployeeId is not null)
             .Select(item =>
             {
                 var name = _employees.FirstOrDefault(employee => employee.Id == item.EmployeeId)?.Name ?? item.EmployeeId;

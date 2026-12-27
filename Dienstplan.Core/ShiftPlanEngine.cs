@@ -184,6 +184,10 @@ public sealed class ShiftPlanEngine
         }
     }
 
+    // "Beide": Gesamtspanne von Beginn Schicht 1 bis Ende Schicht 2.
+    public static ResolvedShift CombineBoth(ResolvedShift shift1, ResolvedShift shift2)
+        => new(shift1.Date, ShiftType.Both, shift1.Start, shift2.End, shift2.EndsNextDay);
+
     public decimal CalculateWorkedHours(ResolvedShift shift)
     {
         var start = (decimal)shift.Start.TotalHours;

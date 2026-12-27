@@ -239,16 +239,31 @@ public sealed class ExcelExporter
                         .Where(s => s.EmployeeId == employee.Id && s.Kind == AssignmentKind.Work)
                         .ToArray();
 
-                    foreach (var shift in employeeShiftAssignments)
-                        employeeHours += engine.CalculateWorkedHours(ResolveShift(day, shift));
-
-                    if (employeeShiftAssignments.Length > 0)
+                    if (workAssignment.Shift == ShiftType.Both)
                     {
-                        var resolved = ResolveShift(day, employeeShiftAssignments[0]);
-                        sheet.Cell(dayRow, nameColumn).Value = resolved.Start;
-                        sheet.Cell(dayRow, nameColumn + 1).Value = resolved.End;
+                        var shift1 = GetShift(day, ShiftType.Shift1);
+                        var combined = ShiftPlanEngine.CombineBoth(
+                            ResolveShift(day, shift1),
+                            ResolveShift(day, GetShift(day, ShiftType.Shift2)));
+                        employeeHours += engine.CalculateWorkedHours(combined);
+                        sheet.Cell(dayRow, nameColumn).Value = combined.Start;
+                        sheet.Cell(dayRow, nameColumn + 1).Value = combined.End;
                         sheet.Cell(dayRow, nameColumn).Style.DateFormat.Format = "hh:mm";
                         sheet.Cell(dayRow, nameColumn + 1).Style.DateFormat.Format = "hh:mm";
+                    }
+                    else
+                    {
+                        foreach (var shift in employeeShiftAssignments)
+                            employeeHours += engine.CalculateWorkedHours(ResolveShift(day, shift));
+
+                        if (employeeShiftAssignments.Length > 0)
+                        {
+                            var resolved = ResolveShift(day, employeeShiftAssignments[0]);
+                            sheet.Cell(dayRow, nameColumn).Value = resolved.Start;
+                            sheet.Cell(dayRow, nameColumn + 1).Value = resolved.End;
+                            sheet.Cell(dayRow, nameColumn).Style.DateFormat.Format = "hh:mm";
+                            sheet.Cell(dayRow, nameColumn + 1).Style.DateFormat.Format = "hh:mm";
+                        }
                     }
                     totals[employee.Id][0] += employeeHours;
                     dayWorked += employeeHours;

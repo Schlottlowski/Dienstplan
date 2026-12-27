@@ -32,12 +32,13 @@ public static class EmployeeDayAssignmentEditor
         IEnumerable<Employee> employees,
         EmployeeDayAssignment source)
     {
-        if (source.Kind != AssignmentKind.Work || source.EmployeeId is null || source.Shift is null)
+        if (source.Kind != AssignmentKind.Work || source.EmployeeId is null ||
+            source.Shift is null or ShiftType.Both)
             return Array.Empty<Employee>();
 
         var complementShift = GetComplementShift(source.Shift.Value);
         var sameDay = assignments.Where(assignment => assignment.Date == source.Date).ToArray();
-        if (sameDay.Any(assignment => assignment.Kind == AssignmentKind.Work && assignment.Shift == complementShift && assignment.EmployeeId is not null))
+        if (sameDay.Any(assignment => assignment.Kind == AssignmentKind.Work && assignment.Shift.Covers(complementShift) && assignment.EmployeeId is not null))
             return Array.Empty<Employee>();
 
         IEnumerable<Employee> candidates = IsWeekend(source.Date)
@@ -107,7 +108,7 @@ public static class EmployeeDayAssignmentEditor
 
                 var conflicts = sameDay.Where(a =>
                     a.Kind == AssignmentKind.Work &&
-                    (a.EmployeeId == employeeId || a.Shift == shift)).ToArray();
+                    (a.EmployeeId == employeeId || a.Shift.Overlaps(shift))).ToArray();
                 if (conflicts.Length == 1 && conflicts[0].EmployeeId == employeeId && conflicts[0].Shift == shift)
                     continue;
 
@@ -128,6 +129,18 @@ public static class EmployeeDayAssignmentEditor
 
     public static EmployeeDayAssignment CreateCounterShift(EmployeeDayAssignment source, Employee employee)
         => new(source.Date, employee.Id, GetComplementShift(source.Shift!.Value), AssignmentKind.Work);
+
+    // Mitarbeitende, die eine Schicht abdecken; "Beide" zählt für Schicht 1 und Schicht 2.
+    public static string? FindSlotEmployeeId(
+        IEnumerable<EmployeeDayAssignment> assignments,
+        DateOnly date,
+        ShiftType slot,
+        Func<string?, int> employeeOrder)
+        => assignments
+            .Where(item => item.Date == date && item.Shift.Covers(slot) && item.EmployeeId is not null)
+            .OrderBy(item => employeeOrder(item.EmployeeId))
+            .Select(item => item.EmployeeId)
+            .FirstOrDefault();
 
     private static ShiftType GetComplementShift(ShiftType shift)
         => shift == ShiftType.Shift1 ? ShiftType.Shift2 : ShiftType.Shift1;

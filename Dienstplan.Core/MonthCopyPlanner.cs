@@ -50,7 +50,7 @@ public static class MonthCopyPlanner
             foreach (var item in bySourceDate[sourceDate])
             {
                 if (sameDay.Any(a => a.EmployeeId == item.EmployeeId ||
-                                     (a.Kind == AssignmentKind.Work && a.Shift == item.Shift)))
+                                     (a.Kind == AssignmentKind.Work && a.Shift.Overlaps(item.Shift))))
                     continue;
                 result.Add(new EmployeeDayAssignment(date, item.EmployeeId, item.Shift, AssignmentKind.Work));
             }

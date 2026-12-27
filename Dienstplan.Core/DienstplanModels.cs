@@ -3,7 +3,19 @@ namespace Dienstplan.Core;
 public enum ShiftType
 {
     Shift1,
-    Shift2
+    Shift2,
+    // Mitarbeiter übernimmt Schicht 1 und 2; nur in Mitarbeiter-Tageszuordnungen verwendet (neuer Wert, daher rückwärtskompatibel).
+    Both
+}
+
+public static class ShiftTypeExtensions
+{
+    public static bool Covers(this ShiftType? assigned, ShiftType slot)
+        => assigned == slot || (assigned == ShiftType.Both && slot is ShiftType.Shift1 or ShiftType.Shift2);
+
+    public static bool Overlaps(this ShiftType? first, ShiftType? second)
+        => first is not null && second is not null &&
+           (first == second || first == ShiftType.Both || second == ShiftType.Both);
 }
 
 public enum AssignmentKind

@@ -144,6 +144,9 @@
                 <Border Background="{StaticResource Shift2Brush}" CornerRadius="10" Padding="10,3" Margin="0,0,8,0">
                     <TextBlock Text="Schicht 2" FontSize="12" Foreground="{StaticResource Shift2InkBrush}"/>
                 </Border>
+                <Border Background="{StaticResource BothBrush}" CornerRadius="10" Padding="10,3" Margin="0,0,8,0">
+                    <TextBlock Text="Beide" FontSize="12" Foreground="{StaticResource BothInkBrush}"/>
+                </Border>
                 <Border Background="{StaticResource VacationBrush}" CornerRadius="10" Padding="10,3" Margin="0,0,8,0">
                     <TextBlock Text="Urlaub" FontSize="12" Foreground="{StaticResource VacationInkBrush}"/>
                 </Border>

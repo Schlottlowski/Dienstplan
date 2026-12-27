@@ -47,7 +47,13 @@ public sealed class HoursCalculator
                     sick += _settings.SickHours;
                     break;
                 case AssignmentKind.Work:
-                    if (resolvedByShift.TryGetValue(assignment.Shift, out var resolved))
+                    var found = assignment.Shift == ShiftType.Both
+                        ? resolvedByShift.TryGetValue(ShiftType.Shift1, out var first) &&
+                          resolvedByShift.TryGetValue(ShiftType.Shift2, out var second)
+                            ? ShiftPlanEngine.CombineBoth(first!, second!)
+                            : null
+                        : resolvedByShift.GetValueOrDefault(assignment.Shift);
+                    if (found is { } resolved)
                     {
                         var engine = new ShiftPlanEngine(_settings);
                         worked += engine.CalculateWorkedHours(resolved);

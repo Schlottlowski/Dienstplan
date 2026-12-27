@@ -24,6 +24,8 @@
         <SolidColorBrush x:Key="Shift1InkBrush" Color="#1D4F91"/>
         <SolidColorBrush x:Key="Shift2Brush" Color="#EEE9FF"/>
         <SolidColorBrush x:Key="Shift2InkBrush" Color="#4B2E9A"/>
+        <SolidColorBrush x:Key="BothBrush" Color="#DDF3F4"/>
+        <SolidColorBrush x:Key="BothInkBrush" Color="#0F6A70"/>
         <SolidColorBrush x:Key="VacationBrush" Color="#E2F4E8"/>
         <SolidColorBrush x:Key="VacationInkBrush" Color="#1E6B3A"/>
         <SolidColorBrush x:Key="SickBrush" Color="#FFF0D4"/>
