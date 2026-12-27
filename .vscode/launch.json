@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Dienstplan App",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "Dienstplan: Build",
+      "program": "${workspaceFolder}\\Dienstplan.App\\bin\\Debug\\net9.0-windows\\win-x64\\Dienstplan.App.exe",
+      "cwd": "${workspaceFolder}",
+      "stopAtEntry": false
+    }
+  ]
+}

@@ -7,8 +7,22 @@ Die bestehende Excel/VBA-Loesung wird schrittweise durch eine portable Windows-D
 Voraussetzungen:
 
 - .NET 9 SDK
-- Windows 10
+- Windows 10 oder neuer
+- Visual Studio 2022 oder VS Code mit C#-Extension
 - Microsoft Outlook fuer die spaetere E-Mail-Erstellung
+
+Die verwendete SDK-Version wird durch `global.json` festgelegt.
+
+Erste Einrichtung:
+
+```powershell
+dotnet restore .\Dienstplan.sln
+dotnet build .\Dienstplan.sln
+dotnet test .\Dienstplan.sln
+```
+
+In VS Code stehen die Tasks `Dienstplan: Build`, `Dienstplan: Test` und
+`Dienstplan: Publish portable` zur Verfügung.
 
 Tests ausfuehren:
 
@@ -21,6 +35,22 @@ Die Desktop-Anwendung starten:
 ```powershell
 dotnet run --project .\Dienstplan.App\Dienstplan.App.csproj
 ```
+
+Eine portable x64-Version fuer Windows erzeugen:
+
+```powershell
+dotnet publish .\Dienstplan.App\Dienstplan.App.csproj `
+  --configuration Release `
+  --runtime win-x64 `
+  --self-contained true `
+  --output .\artifacts\publish-win-x64
+```
+
+Die resultierende EXE steht unter
+`artifacts\publish-win-x64\Dienstplan.App.exe`. Die SQLite-Datenbank wird unter
+`%LOCALAPPDATA%\Dienstplan\dienstplan.sqlite` gespeichert. Die Vorlage
+`Dienstplan_Template_Makros_Repariert.xlsm` wird fuer Build und Publish
+automatisch mit dem Programm ausgegeben.
 
 Über „Excel-Erstübernahme“ kann die bestehende Arbeitsmappe einmalig eingelesen werden.
 Mitarbeitende, Ferien, Schulkinowochen und Einstellungen werden übernommen;
