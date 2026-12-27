@@ -139,10 +139,37 @@ public partial class MainWindow : Window
         var matrix = (sender as FrameworkElement)?.Tag as string == "matrix";
         if (matrix == _isMatrixView)
             return;
-        ScheduleGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+        if (!ConfirmSaveOrDiscardChanges())
+        {
+            // Radio-Button auf die aktuelle Ansicht zurücksetzen, da der Klick ihn bereits umgeschaltet hat.
+            ShiftViewRadio.IsChecked = !_isMatrixView;
+            MatrixViewRadio.IsChecked = _isMatrixView;
+            return;
+        }
         _isMatrixView = matrix;
         _database.SetMetadata("schedule_view", _isMatrixView ? "matrix" : "shift");
         LoadMonth();
+    }
+
+    // Fragt bei ungespeicherten Änderungen nach. false = Abbruch (Ansicht beibehalten).
+    private bool ConfirmSaveOrDiscardChanges()
+    {
+        ScheduleGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+        if (DirtyBadge.Visibility != Visibility.Visible)
+            return true;
+
+        var answer = MessageBox.Show(
+            this,
+            "Es gibt ungespeicherte Änderungen. Möchten Sie diese speichern?",
+            "Änderungen speichern?",
+            MessageBoxButton.YesNoCancel,
+            MessageBoxImage.Question,
+            MessageBoxResult.Yes);
+        if (answer == MessageBoxResult.Cancel)
+            return false;
+        if (answer == MessageBoxResult.Yes)
+            Save_Click(this, new RoutedEventArgs());
+        return true;
     }
 
     private void WarningList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -253,6 +280,7 @@ public partial class MainWindow : Window
         _scheduleRows.Clear();
         ScheduleGrid.ItemsSource = _scheduleRows;
         ScheduleGrid.Columns.Clear();
+        ScheduleGrid.ClearValue(DataGrid.ColumnHeaderStyleProperty);
         ScheduleGrid.RowStyle = CreateRowStyle("IsWeekend", "IsHoliday", "IsToday");
 
         ScheduleGrid.Columns.Add(CreateDateColumn("DateCellShift"));
@@ -385,7 +413,15 @@ public partial class MainWindow : Window
 
         ScheduleGrid.Columns.Clear();
         ScheduleGrid.RowStyle = CreateRowStyle("[__Weekend]", "[__Holiday]", "[__Today]");
-        ScheduleGrid.Columns.Add(CreateDateColumn("DateCellMatrix"));
+        var dateColumn = CreateDateColumn("DateCellMatrix");
+        var dateCellStyle = new Style(typeof(DataGridCell), (Style)FindResource(typeof(DataGridCell)));
+        AddColumnSeparator(dateCellStyle);
+        dateColumn.CellStyle = dateCellStyle;
+        ScheduleGrid.Columns.Add(dateColumn);
+        var headerStyle = new Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader), (Style)FindResource(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader)));
+        headerStyle.Setters.Add(new Setter(Control.BorderBrushProperty, FindResource("BorderBrush")));
+        headerStyle.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0, 0, 1, 1)));
+        ScheduleGrid.ColumnHeaderStyle = headerStyle;
         foreach (var employee in _employees)
         {
             ScheduleGrid.Columns.Add(new DataGridComboBoxColumn
@@ -497,11 +533,20 @@ public partial class MainWindow : Window
 
     private Style CreateMatrixCellStyle(string employeeId)
     {
-        return CreateCellStyle(null, null,
+        var style = CreateCellStyle(null, null,
             (employeeId, "Shift1", "Shift1Brush", "Shift1InkBrush"),
             (employeeId, "Shift2", "Shift2Brush", "Shift2InkBrush"),
             (employeeId, "Vacation", "VacationBrush", "VacationInkBrush"),
             (employeeId, "Sick", "SickBrush", "SickInkBrush"));
+        AddColumnSeparator(style);
+        return style;
+    }
+
+    // Trennlinie rechts der Zelle (Matrix-Ansicht), bei vielen Mitarbeitern besser lesbar.
+    private void AddColumnSeparator(Style style)
+    {
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, FindResource("BorderBrush")));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0, 0, 1, 0)));
     }
 
     private Style CreateHintStyle(string path)
