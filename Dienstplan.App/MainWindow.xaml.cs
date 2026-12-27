@@ -742,8 +742,14 @@ public partial class MainWindow : Window
         var counter = EmployeeDayAssignmentEditor.CreateCounterShift(source, dialog.Selected);
         _employeeAssignments[(counter.Date, counter.EmployeeId!)] = counter;
         MarkDirty();
-        RebuildView();
+        // Neuaufbau erst nach Ende der Zellbearbeitung, sonst wirft das DataGrid (Refresh während EditItem).
+        Dispatcher.BeginInvoke(() =>
+        {
+            ScheduleGrid.CommitEdit(DataGridEditingUnit.Row, true);
+            RebuildView();
+        }, System.Windows.Threading.DispatcherPriority.ContextIdle);
     }
+
     private void ApplyRowAssignments(ScheduleRow row)
     {
         var changed = new[] { ShiftType.Shift1, ShiftType.Shift2 }
