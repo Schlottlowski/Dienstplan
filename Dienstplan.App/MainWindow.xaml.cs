@@ -130,6 +130,7 @@ public partial class MainWindow : Window
                  { BrandText, MenuHeader, PlanLabel, WarningsLabel, EmployeesLabel, SettingsLabel, DatabaseLabel, SidebarToggleLabel })
             element.Visibility = labelVisibility;
 
+        BrandPanel.Margin = _sidebarCollapsed ? new Thickness(19, 26, 0, 22) : new Thickness(22, 26, 22, 22);
         WarningsNavContent.Width = _sidebarCollapsed ? 26 : 170;
         foreach (var (button, iconWidth) in new[]
                  {
@@ -488,7 +489,7 @@ public partial class MainWindow : Window
                 EditingElementStyle = (Style)FindResource("CellCombo"),
                 CellStyle = CreateMatrixCellStyle(employee.Id),
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star),
-                MinWidth = 120
+                MinWidth = 150
             });
         }
         ScheduleGrid.ItemsSource = table.DefaultView;

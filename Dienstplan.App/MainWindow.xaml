@@ -21,7 +21,7 @@
         <!-- Sidebar -->
         <Border Grid.Column="0" Background="{StaticResource HeaderBrush}">
             <DockPanel>
-                <StackPanel DockPanel.Dock="Top" Margin="22,26,22,22">
+                <StackPanel x:Name="BrandPanel" DockPanel.Dock="Top" Margin="22,26,22,22">
                     <StackPanel Orientation="Horizontal">
                         <Border Width="34" Height="34" CornerRadius="9" Background="{StaticResource AccentBrush}">
                             <TextBlock Text="&#xE787;" FontFamily="{StaticResource IconFont}" FontSize="16"
