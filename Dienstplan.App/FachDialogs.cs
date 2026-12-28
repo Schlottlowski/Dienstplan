@@ -291,6 +291,10 @@ public sealed class ShiftTimeWindow : Window
     private readonly TextBox _shift1End = new();
     private readonly TextBox _shift2Start = new();
     private readonly TextBox _shift2End = new();
+    private readonly TextBlock _shift2StartHint = new();
+    private readonly ShiftPlanEngine? _engine;
+    private readonly DateOnly _date;
+    private readonly TimeSpan _automaticShift1End;
 
     public (TimeSpan? Start, TimeSpan? End) Shift1 { get; private set; }
     public (TimeSpan? Start, TimeSpan? End) Shift2 { get; private set; }
@@ -300,8 +304,12 @@ public sealed class ShiftTimeWindow : Window
         ShiftAssignment shift1,
         ShiftAssignment shift2,
         ResolvedShift automatic1,
-        ResolvedShift automatic2)
+        ResolvedShift automatic2,
+        ShiftPlanEngine? engine = null)
     {
+        _engine = engine;
+        _date = date;
+        _automaticShift1End = automatic1.End;
         Title = "Schichtzeiten";
         Width = 520;
         SizeToContent = SizeToContent.Height;
@@ -319,8 +327,11 @@ public sealed class ShiftTimeWindow : Window
         fields.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
         AddRow(fields, 0, "Schicht 1 Beginn", $"automatisch {automatic1.Start:hh\\:mm}", _shift1Start);
         AddRow(fields, 1, "Schicht 1 Ende", $"automatisch {automatic1.End:hh\\:mm}", _shift1End);
-        AddRow(fields, 2, "Schicht 2 Beginn", $"automatisch {automatic2.Start:hh\\:mm}", _shift2Start);
+        AddRow(fields, 2, "Schicht 2 Beginn", "", _shift2Start, _shift2StartHint);
         AddRow(fields, 3, "Schicht 2 Ende", $"automatisch {automatic2.End:hh\\:mm}", _shift2End);
+        UpdateShift2StartHint();
+        // Beginn von Schicht 2 folgt dem Ende von Schicht 1; der Hinweis zeigt die abgeleitete Zeit sofort an.
+        _shift1End.TextChanged += (_, _) => UpdateShift2StartHint();
 
         var cancel = new Button { Content = "Abbrechen", IsCancel = true };
         var save = DialogParts.Accent("Übernehmen");
@@ -341,16 +352,28 @@ public sealed class ShiftTimeWindow : Window
     private static void Fill(TextBox box, TimeSpan? time)
         => box.Text = time?.ToString(@"hh\:mm") ?? "";
 
-    private static void AddRow(Grid grid, int row, string label, string automatic, TextBox box)
+    private void UpdateShift2StartHint()
+    {
+        var shift1End = DialogParts.TryTime(_shift1End.Text, out var typed) && typed is not null
+            ? typed.Value
+            : _automaticShift1End;
+        var standard = _engine?.GetShift2Start(_date, _engine.GetShift1End(_date, null), null);
+        var automatic = _engine?.GetShift2Start(_date, shift1End, null);
+        _shift2StartHint.Text = automatic is null
+            ? ""
+            : automatic == standard
+                ? $"automatisch {automatic:hh\\:mm}"
+                : $"automatisch {automatic:hh\\:mm} (aus Ende Schicht 1)";
+    }
+
+    private static void AddRow(Grid grid, int row, string label, string automatic, TextBox box, TextBlock? hintBlock = null)
     {
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var title = new TextBlock { Text = label, Margin = new Thickness(0, 6, 8, 6), VerticalAlignment = VerticalAlignment.Center };
-        var hint = new TextBlock
-        {
-            Text = automatic,
-            Style = (Style)Application.Current.FindResource("Caption"),
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        var hint = hintBlock ?? new TextBlock();
+        hint.Text = automatic;
+        hint.Style = (Style)Application.Current.FindResource("Caption");
+        hint.VerticalAlignment = VerticalAlignment.Center;
         box.Margin = new Thickness(0, 6, 0, 6);
         box.HorizontalContentAlignment = HorizontalAlignment.Center;
         foreach (var (element, column) in new UIElement[] { title, hint, box }.Select((e, i) => (e, i)))

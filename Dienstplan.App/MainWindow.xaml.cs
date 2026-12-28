@@ -1431,7 +1431,7 @@ public partial class MainWindow : Window
         var shift2 = GetShift(date, ShiftType.Shift2);
         var automatic1 = _engine.Resolve(date, ShiftType.Shift1, new ShiftAssignment { Date = date, Shift = ShiftType.Shift1 });
         var automatic2 = _engine.Resolve(date, ShiftType.Shift2, new ShiftAssignment { Date = date, Shift = ShiftType.Shift2 });
-        var dialog = new ShiftTimeWindow(date, shift1, shift2, automatic1, automatic2) { Owner = this };
+        var dialog = new ShiftTimeWindow(date, shift1, shift2, automatic1, automatic2, _engine) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;
 
@@ -1453,17 +1453,20 @@ public partial class MainWindow : Window
         var newResolved1 = _engine.Resolve(date, ShiftType.Shift1, newShift1);
         var newResolved2 = _engine.Resolve(date, ShiftType.Shift2, GetShift(date, ShiftType.Shift2), newShift1);
 
-        foreach (var (label, oldValue, newValue) in new[]
+        // Beginn Schicht 2 ohne manuelle Zeit wird aus dem Ende von Schicht 1 abgeleitet.
+        var shift2StartDerived = GetShift(date, ShiftType.Shift2) is not { StartIsManual: true };
+        foreach (var (label, oldValue, newValue, derived) in new[]
                  {
-                     ("Schicht 1 Beginn", oldResolved1.Start, newResolved1.Start),
-                     ("Schicht 1 Ende", oldResolved1.End, newResolved1.End),
-                     ("Schicht 2 Beginn", oldResolved2.Start, newResolved2.Start),
-                     ("Schicht 2 Ende", oldResolved2.End, newResolved2.End)
+                     ("Schicht 1 Beginn", oldResolved1.Start, newResolved1.Start, false),
+                     ("Schicht 1 Ende", oldResolved1.End, newResolved1.End, false),
+                     ("Schicht 2 Beginn", oldResolved2.Start, newResolved2.Start, shift2StartDerived),
+                     ("Schicht 2 Ende", oldResolved2.End, newResolved2.End, false)
                  })
         {
             if (oldValue != newValue)
                 _database.SaveChangeLog($"{date:dd.MM.yyyy} {label}", oldValue.ToString(@"hh\:mm"),
-                    newValue.ToString(@"hh\:mm"), "manuell", "Nutzer");
+                    newValue.ToString(@"hh\:mm"), derived ? "automatisch" : "manuell",
+                    derived ? "Regel" : "Nutzer");
         }
 
         _database.SaveShift(GetShift(date, ShiftType.Shift1));

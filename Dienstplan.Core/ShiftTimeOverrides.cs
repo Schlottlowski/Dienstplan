@@ -5,7 +5,8 @@ public sealed record ShiftTimeSpan(
     TimeSpan AutoStart,
     TimeSpan AutoEnd,
     TimeSpan? ManualStart,
-    TimeSpan? ManualEnd)
+    TimeSpan? ManualEnd,
+    bool StartIsDerived = false)
 {
     public TimeSpan Start => ManualStart ?? AutoStart;
     public TimeSpan End => ManualEnd ?? AutoEnd;
@@ -33,11 +34,16 @@ public static class ShiftTimeOverrides
         var auto2 = engine.Resolve(date, ShiftType.Shift2, new ShiftAssignment { Date = date, Shift = ShiftType.Shift2 }, shift1);
         var startSlot = getShift(date, StartSlot(shift));
         var endSlot = getShift(date, EndSlot(shift));
+        // Beginn von Schicht 2 folgt dem Ende von Schicht 1 (30 Min. davor), solange er nicht manuell gesetzt ist.
+        var standard2 = engine.Resolve(date, ShiftType.Shift2, new ShiftAssignment { Date = date, Shift = ShiftType.Shift2 },
+            new ShiftAssignment { Date = date, Shift = ShiftType.Shift1 });
+        var startIsDerived = StartSlot(shift) == ShiftType.Shift2 && !startSlot.StartIsManual && auto2.Start != standard2.Start;
         return new ShiftTimeSpan(
             StartSlot(shift) == ShiftType.Shift1 ? auto1.Start : auto2.Start,
             EndSlot(shift) == ShiftType.Shift1 ? auto1.End : auto2.End,
             startSlot.StartIsManual ? startSlot.ManualStart : null,
-            endSlot.EndIsManual ? endSlot.ManualEnd : null);
+            endSlot.EndIsManual ? endSlot.ManualEnd : null,
+            startIsDerived);
     }
 
     /// <summary>Setzt die Zeiten; null oder eine Zeit gleich der automatischen entfernt die Anpassung.</summary>
@@ -73,15 +79,23 @@ public static class ShiftTimeOverrides
         }
     }
 
-    /// <summary>Matrix-Kurzform: nur Beginn "ab 14:00", nur Ende "bis 19:30", beide "14:00–19:30"; ohne Anpassung leer.</summary>
+    /// <summary>
+    /// Matrix-Kurzform: nur Beginn "ab 14:00", nur Ende "bis 19:30", beide "14:00–19:30"; ohne Anpassung leer.
+    /// Ein automatisch abgeleiteter Beginn (Schicht 2) wird mit "(auto)" gekennzeichnet.
+    /// </summary>
     public static string FormatLabel(ShiftTimeSpan span)
-        => (span.ManualStart, span.ManualEnd) switch
+    {
+        var start = span.ManualStart is { } manual ? $"{manual:h\\:mm}"
+            : span.StartIsDerived ? $"{span.AutoStart:h\\:mm} (auto)"
+            : null;
+        return (start, span.ManualEnd) switch
         {
-            ({ } start, { } end) => $"{start:h\\:mm}–{end:h\\:mm}",
-            ({ } start, null) => $"ab {start:h\\:mm}",
+            ({ } s, { } end) => $"{s}–{end:h\\:mm}",
+            ({ } s, null) => $"ab {s}",
             (null, { } end) => $"bis {end:h\\:mm}",
             _ => ""
         };
+    }
 
     /// <summary>
     /// Liest "HH:mm-HH:mm" (auch "+" vor dem Ende, einzelne Seite leer erlaubt); leerer Text setzt auf automatisch zurück.

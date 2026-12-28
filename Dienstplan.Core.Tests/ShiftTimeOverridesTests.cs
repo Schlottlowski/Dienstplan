@@ -38,6 +38,35 @@ public class ShiftTimeOverridesTests
     }
 
     [Fact]
+    public void Shift2StartDerivedFromShift1EndIsLabelledAuto()
+    {
+        var (get, store) = Shifts();
+        var span1 = ShiftTimeOverrides.Describe(Engine, Monday, ShiftType.Shift1, get);
+        ShiftTimeOverrides.Apply(ShiftType.Shift1, Monday, span1, null, new TimeSpan(19, 30, 0), (d, s) => Create(store, d, s));
+
+        var span2 = ShiftTimeOverrides.Describe(Engine, Monday, ShiftType.Shift2, get);
+
+        Assert.Equal(new TimeSpan(19, 0, 0), span2.AutoStart);
+        Assert.True(span2.StartIsDerived);
+        Assert.False(span2.HasOverride);
+        Assert.Equal("ab 19:00 (auto)", ShiftTimeOverrides.FormatLabel(span2));
+    }
+
+    [Fact]
+    public void ManualShift2StartIsNotLabelledAuto()
+    {
+        var (get, store) = Shifts();
+        var span1 = ShiftTimeOverrides.Describe(Engine, Monday, ShiftType.Shift1, get);
+        ShiftTimeOverrides.Apply(ShiftType.Shift1, Monday, span1, null, new TimeSpan(19, 30, 0), (d, s) => Create(store, d, s));
+        var span2 = ShiftTimeOverrides.Describe(Engine, Monday, ShiftType.Shift2, get);
+        ShiftTimeOverrides.Apply(ShiftType.Shift2, Monday, span2, new TimeSpan(18, 0, 0), null, (d, s) => Create(store, d, s));
+
+        var label = ShiftTimeOverrides.FormatLabel(ShiftTimeOverrides.Describe(Engine, Monday, ShiftType.Shift2, get));
+
+        Assert.Equal("ab 18:00", label);
+    }
+
+    [Fact]
     public void ResettingOrEnteringAutomaticTimesRemovesOverride()
     {
         var (get, store) = Shifts();
