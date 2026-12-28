@@ -166,6 +166,8 @@ Die priorisierten weiteren Arbeiten sind in
   eine Auswahl freier Vollzeitkräfte; ein Klick weist die Gegenschicht zu, „Keine“ bricht ab.
   Nicht angeboten bei belegter Gegenschicht, Urlaub/Krank, Löschen oder bereits am Tag eingetragenen Personen.
   Gibt es genau eine freie Vollzeitkraft, wird die Gegenschicht ohne Dialog automatisch zugewiesen.
+  Nur in der Schichten-Ansicht und nur an Samstag/Sonntag wird zusätzlich der Mitarbeiter der
+  ersten Schicht angeboten („Name (Beide Schichten)“); die Auswahl setzt ihn auf „Beide“.
 - „Beide“: Übernimmt eine Person Schicht 1 und 2 am selben Tag, wählt man in der Matrix „Beide“
   (in der Schichtansicht entspricht dieselbe Person in beiden Schichten „Beide“). Die Person gilt für
   beide Schichten (keine Besetzungswarnung, keine Gegenschicht-Abfrage); Stunden und Excel-Zeiten

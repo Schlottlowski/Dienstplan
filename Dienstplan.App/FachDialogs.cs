@@ -156,7 +156,7 @@ public sealed class CounterShiftWindow : Window
 {
     public Employee? Selected { get; private set; }
 
-    public CounterShiftWindow(DateOnly date, ShiftType counterShift, IReadOnlyList<Employee> candidates)
+    public CounterShiftWindow(DateOnly date, ShiftType counterShift, IReadOnlyList<Employee> candidates, string? sourceEmployeeId = null)
     {
         var shiftName = counterShift == ShiftType.Shift1 ? "Schicht 1 (Früh)" : "Schicht 2 (Spät)";
         Title = "Gegenschicht";
@@ -168,7 +168,8 @@ public sealed class CounterShiftWindow : Window
         var list = new StackPanel();
         foreach (var employee in candidates)
         {
-            var button = new Button { Content = employee.Name, Margin = new Thickness(0, 0, 0, 6), MinHeight = 32 };
+            var label = employee.Id == sourceEmployeeId ? $"{employee.Name} (Beide Schichten)" : employee.Name;
+            var button = new Button { Content = label, Margin = new Thickness(0, 0, 0, 6), MinHeight = 32 };
             button.Click += (_, _) =>
             {
                 Selected = employee;
