@@ -215,7 +215,7 @@ public partial class MainWindow : Window
         // Schichtansicht: Zelle der betroffenen Schicht anspringen (Spalte 1 = Schicht 1, Spalte 4 = Schicht 2).
         if (shift is not null && !_isMatrixView && target is ScheduleRow)
         {
-            var column = ScheduleGrid.Columns[shift == ShiftType.Shift1 ? 1 : 4];
+            var column = ScheduleGrid.Columns[shift == ShiftType.Shift1 ? 1 : 3];
             ScheduleGrid.CurrentCell = new DataGridCellInfo(target, column);
         }
     }
@@ -314,23 +314,12 @@ public partial class MainWindow : Window
         };
         foreach (var employee in _employees)
             employees.Add(new EmployeeChoice(employee.Id, employee.Name));
-        var kinds = new ObservableCollection<KindChoice>
-        {
-            new(AssignmentKind.Work, "Arbeitszeit"),
-            new(AssignmentKind.Vacation, "Urlaub"),
-            new(AssignmentKind.Sick, "Krank"),
-            new(AssignmentKind.Blocked, "Blocker")
-        };
 
         ScheduleGrid.Columns.Add(CreateEmployeeColumn("Shift1Employee", "Schicht 1", employees,
-            CreateShiftCellStyle("Shift1Employee", "Shift1Kind", "Shift1Brush", "Shift1InkBrush")));
-        ScheduleGrid.Columns.Add(CreateKindColumn("Shift1Kind", "Art", kinds,
-            CreateShiftCellStyle(null, "Shift1Kind", null, null)));
+            CreateShiftCellStyle("Shift1Employee", "Shift1Brush", "Shift1InkBrush")));
         ScheduleGrid.Columns.Add(CreateTextColumn("Shift1Time", "Zeit"));
         ScheduleGrid.Columns.Add(CreateEmployeeColumn("Shift2Employee", "Schicht 2", employees,
-            CreateShiftCellStyle("Shift2Employee", "Shift2Kind", "Shift2Brush", "Shift2InkBrush")));
-        ScheduleGrid.Columns.Add(CreateKindColumn("Shift2Kind", "Art", kinds,
-            CreateShiftCellStyle(null, "Shift2Kind", null, null)));
+            CreateShiftCellStyle("Shift2Employee", "Shift2Brush", "Shift2InkBrush")));
         ScheduleGrid.Columns.Add(CreateTextColumn("Shift2Time", "Zeit"));
         ScheduleGrid.Columns.Add(new DataGridTextColumn
         {
@@ -360,10 +349,6 @@ public partial class MainWindow : Window
             var shift2 = GetShift(date, ShiftType.Shift2);
             var resolved1 = engine.Resolve(date, ShiftType.Shift1, shift1);
             var resolved2 = engine.Resolve(date, ShiftType.Shift2, shift2, shift1);
-            var shift1Employee = GetEmployeeId(date, ShiftType.Shift1);
-            var shift2Employee = GetEmployeeId(date, ShiftType.Shift2);
-            var shift1Kind = GetKind(date, shift1Employee);
-            var shift2Kind = GetKind(date, shift2Employee);
 
             _scheduleRows.Add(new ScheduleRow
             {
@@ -375,11 +360,9 @@ public partial class MainWindow : Window
                 IsToday = date == DateOnly.FromDateTime(DateTime.Today),
                 HasEvents = _eventsByDate.ContainsKey(date),
                 DateTip = BuildDateTip(date),
-                Shift1Employee = shift1Employee,
-                Shift1Kind = shift1Kind,
+                Shift1Employee = GetWorkEmployeeId(date, ShiftType.Shift1),
                 Shift1Time = FormatResolvedShift(resolved1),
-                Shift2Employee = shift2Employee,
-                Shift2Kind = shift2Kind,
+                Shift2Employee = GetWorkEmployeeId(date, ShiftType.Shift2),
                 Shift2Time = FormatResolvedShift(resolved2),
                 Hints = BuildHintText(date),
                 ChangeTip = BuildChangeTip(date),
@@ -565,26 +548,12 @@ public partial class MainWindow : Window
         return style;
     }
 
-    private Style CreateShiftCellStyle(
-        string? employeePath,
-        string kindPath,
-        string? workBrush,
-        string? workInkBrush)
-    {
-        var rules = new List<(string Path, object Value, string Background, string Foreground)>
-        {
-            (kindPath, AssignmentKind.Vacation, "VacationBrush", "VacationInkBrush"),
-            (kindPath, AssignmentKind.Sick, "SickBrush", "SickInkBrush"),
-            (kindPath, AssignmentKind.Blocked, "BlockerBrush", "BlockerInkBrush")
-        };
-        // Leere Mitarbeiter-Zelle zuletzt, damit sie trotz Standardfarbe neutral bleibt
-        if (employeePath is not null)
-            rules.Add((employeePath, "", "", ""));
-        return CreateCellStyle(
-            workBrush is null ? null : (Brush)FindResource(workBrush),
-            workInkBrush is null ? null : (Brush)FindResource(workInkBrush),
-            rules.ToArray());
-    }
+    // Leere Mitarbeiter-Zelle bleibt trotz Standardfarbe neutral
+    private Style CreateShiftCellStyle(string employeePath, string workBrush, string workInkBrush)
+        => CreateCellStyle(
+            (Brush)FindResource(workBrush),
+            (Brush)FindResource(workInkBrush),
+            (employeePath, "", "", ""));
 
     private Style CreateMatrixCellStyle(string employeeId)
     {
@@ -754,29 +723,6 @@ public partial class MainWindow : Window
         };
     }
 
-    private DataGridComboBoxColumn CreateKindColumn(
-        string propertyName,
-        string header,
-        ObservableCollection<KindChoice> kinds,
-        Style cellStyle)
-    {
-        return new DataGridComboBoxColumn
-        {
-            Header = header,
-            ItemsSource = kinds,
-            SelectedValuePath = nameof(KindChoice.Kind),
-            DisplayMemberPath = nameof(KindChoice.Name),
-            SelectedValueBinding = new Binding(propertyName)
-            {
-                UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
-            },
-            ElementStyle = (Style)FindResource("CellCombo"),
-            EditingElementStyle = (Style)FindResource("CellCombo"),
-            CellStyle = cellStyle,
-            Width = new DataGridLength(110)
-        };
-    }
-
     // Zeit-Zelle der Schichten-Ansicht: "HH:mm-HH:mm" direkt bearbeitbar (leer = Standardzeit).
     private DataGridTextColumn CreateTextColumn(string propertyName, string header)
     {
@@ -802,6 +748,12 @@ public partial class MainWindow : Window
 
     private string GetEmployeeName(string employeeId)
         => _employees.FirstOrDefault(employee => employee.Id == employeeId)?.Name ?? employeeId;
+
+    // Schichtansicht: nur Arbeitsschichten; Urlaub/Krank/Blocker belegen keine Schicht.
+    private string GetWorkEmployeeId(DateOnly date, ShiftType shift)
+        => EmployeeDayAssignmentEditor.FindSlotEmployeeId(
+            _employeeAssignments.Values.Where(item => item.Kind == AssignmentKind.Work),
+            date, shift, GetEmployeeOrder) ?? "";
 
     private int GetEmployeeOrder(string? employeeId)
     {
@@ -1141,7 +1093,7 @@ public partial class MainWindow : Window
     private void ApplyRowAssignments(ScheduleRow row)
     {
         var changed = new[] { ShiftType.Shift1, ShiftType.Shift2 }
-            .Where(shift => GetEmployeeId(row.Date, shift) !=
+            .Where(shift => GetWorkEmployeeId(row.Date, shift) !=
                             (shift == ShiftType.Shift1 ? row.Shift1Employee : row.Shift2Employee))
             .ToArray();
         foreach (var key in _employeeAssignments
@@ -1150,45 +1102,43 @@ public partial class MainWindow : Window
                      .ToArray())
             _employeeAssignments.Remove(key);
 
-        // Derselbe Mitarbeiter in Schicht 1 und 2 (jeweils Arbeitszeit) entspricht "Beide".
+        // Derselbe Mitarbeiter in Schicht 1 und 2 entspricht "Beide".
         if (!string.IsNullOrWhiteSpace(row.Shift1Employee) &&
-            row.Shift1Employee == row.Shift2Employee &&
-            row.Shift1Kind == AssignmentKind.Work &&
-            row.Shift2Kind == AssignmentKind.Work)
+            row.Shift1Employee == row.Shift2Employee)
         {
-            ApplyShiftAssignment(row.Date, ShiftType.Shift1, "", AssignmentKind.Work);
-            ApplyShiftAssignment(row.Date, ShiftType.Shift2, "", AssignmentKind.Work);
+            ApplyShiftAssignment(row.Date, ShiftType.Shift1, "");
+            ApplyShiftAssignment(row.Date, ShiftType.Shift2, "");
             _employeeAssignments[(row.Date, row.Shift1Employee)] =
                 new EmployeeDayAssignment(row.Date, row.Shift1Employee, ShiftType.Both, AssignmentKind.Work);
         }
         else
         {
-            ApplyShiftAssignment(row.Date, ShiftType.Shift1, row.Shift1Employee, row.Shift1Kind);
-            ApplyShiftAssignment(row.Date, ShiftType.Shift2, row.Shift2Employee, row.Shift2Kind);
+            ApplyShiftAssignment(row.Date, ShiftType.Shift1, row.Shift1Employee);
+            ApplyShiftAssignment(row.Date, ShiftType.Shift2, row.Shift2Employee);
         }
         foreach (var assignment in _employeeAssignments.Values
-                     .Where(a => a.Date == row.Date && a.Shift is { } shift && changed.Contains(shift))
+                     .Where(a => a.Date == row.Date && a.Kind == AssignmentKind.Work &&
+                                 a.Shift is { } shift && changed.Contains(shift))
                      .ToArray())
             OfferCounterShift(assignment);
         RefreshWarnings();
     }
 
-    private void ApplyShiftAssignment(
-        DateOnly date,
-        ShiftType shift,
-        string employeeId,
-        AssignmentKind kind)
+    // Ersetzt nur Arbeitsschichten des Slots; Urlaub/Krank/Blocker bleiben erhalten.
+    private void ApplyShiftAssignment(DateOnly date, ShiftType shift, string employeeId)
     {
-        foreach (var key in _employeeAssignments.Keys
-                     .Where(key => key.Date == date &&
-                                   _employeeAssignments[key].Shift == shift)
+        foreach (var key in _employeeAssignments
+                     .Where(item => item.Key.Date == date &&
+                                    item.Value.Kind == AssignmentKind.Work &&
+                                    item.Value.Shift == shift)
+                     .Select(item => item.Key)
                      .ToArray())
             _employeeAssignments.Remove(key);
 
         if (!string.IsNullOrWhiteSpace(employeeId))
         {
             _employeeAssignments[(date, employeeId)] =
-                new EmployeeDayAssignment(date, employeeId, shift, kind);
+                new EmployeeDayAssignment(date, employeeId, shift, AssignmentKind.Work);
         }
     }
 
@@ -1832,17 +1782,6 @@ public sealed class ScheduleRow : INotifyPropertyChanged
         }
     }
 
-    private AssignmentKind _shift1Kind;
-    public AssignmentKind Shift1Kind
-    {
-        get => _shift1Kind;
-        set
-        {
-            _shift1Kind = value;
-            OnPropertyChanged();
-        }
-    }
-
     public string Shift1Time { get; set; } = "";
 
     private string _shift2Employee = "";
@@ -1856,17 +1795,6 @@ public sealed class ScheduleRow : INotifyPropertyChanged
         }
     }
 
-    private AssignmentKind _shift2Kind;
-    public AssignmentKind Shift2Kind
-    {
-        get => _shift2Kind;
-        set
-        {
-            _shift2Kind = value;
-            OnPropertyChanged();
-        }
-    }
-
     public string Shift2Time { get; set; } = "";
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -1875,11 +1803,6 @@ public sealed class ScheduleRow : INotifyPropertyChanged
 }
 
 public sealed record EmployeeChoice(string Id, string Name)
-{
-    public override string ToString() => Name;
-}
-
-public sealed record KindChoice(AssignmentKind Kind, string Name)
 {
     public override string ToString() => Name;
 }

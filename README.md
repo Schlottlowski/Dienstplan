@@ -160,8 +160,10 @@ Die priorisierten weiteren Arbeiten sind in
 - Sidebar mit Navigation, Topbar mit Monatswechsel, „Heute", Umschalter
   Schichten/Matrix, „Mehr"-Menü (Import, Veranstaltungen), Export und Speichern
   inklusive „Ungespeichert"-Anzeige.
-- Raster: Wochenenden und heutiger Tag hervorgehoben, Schicht 1/2, Urlaub und
-  Krank farbig, Veranstaltungsmarker (●) mit Tooltip, Warnmarker (⚠).
+- Raster: Wochenenden und heutiger Tag hervorgehoben, Schicht 1/2 farbig, Veranstaltungsmarker (●)
+  mit Tooltip, Warnmarker (⚠). Die Schichtansicht zeigt je Schicht nur Mitarbeitende und Zeit; Urlaub,
+  Krank und Blocker werden ausschließlich in der Matrixansicht gesetzt (farbig) und belegen
+  in der Schichtansicht keine Schicht. Bestehende Einträge bleiben beim Bearbeiten erhalten.
 - Gegenschicht: Nach dem Setzen einer Arbeitsschicht (Früh/Spät, jeder Wochentag) erscheint
   eine Auswahl freier Vollzeitkräfte; ein Klick weist die Gegenschicht zu, „Keine“ bricht ab.
   Nicht angeboten bei belegter Gegenschicht, Urlaub/Krank, Löschen oder bereits am Tag eingetragenen Personen.
