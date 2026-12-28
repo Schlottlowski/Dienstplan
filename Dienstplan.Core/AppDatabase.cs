@@ -323,6 +323,7 @@ public sealed class AppDatabase : IDisposable
     private void EnsureSection8Schema()
     {
         EnsureColumn("settings", "warning_threshold_minutes", "INTEGER NOT NULL DEFAULT 30");
+        EnsureColumn("settings", "outlook_cc_recipients", "TEXT NOT NULL DEFAULT ''");
         EnsureColumn("special_events", "manual_fields_json", "TEXT NOT NULL DEFAULT '[]'");
         EnsureColumn("special_events", "imported_snapshot_json", "TEXT NOT NULL DEFAULT '{}'");
     }
@@ -358,11 +359,12 @@ public sealed class AppDatabase : IDisposable
                 school_cinema_shift1_start_ticks,
                 vacation_hours,
                 sick_hours,
-                warning_threshold_minutes
+                warning_threshold_minutes,
+                outlook_cc_recipients
             ) VALUES (
                 1, $shift1Start, $shift1End, $shift2Start, $shift2End,
                 $fridayEnd, $schoolStart, $vacationHours, $sickHours,
-                $warningThreshold
+                $warningThreshold, $outlookCc
             )
             ON CONFLICT(id) DO UPDATE SET
                 shift1_start_ticks = excluded.shift1_start_ticks,
@@ -373,7 +375,8 @@ public sealed class AppDatabase : IDisposable
                 school_cinema_shift1_start_ticks = excluded.school_cinema_shift1_start_ticks,
                 vacation_hours = excluded.vacation_hours,
                 sick_hours = excluded.sick_hours,
-                warning_threshold_minutes = excluded.warning_threshold_minutes;
+                warning_threshold_minutes = excluded.warning_threshold_minutes,
+                outlook_cc_recipients = excluded.outlook_cc_recipients;
             """;
         command.Parameters.AddWithValue("$shift1Start", settings.Shift1Start.Ticks);
         command.Parameters.AddWithValue("$shift1End", settings.Shift1End.Ticks);
@@ -384,6 +387,7 @@ public sealed class AppDatabase : IDisposable
         command.Parameters.AddWithValue("$vacationHours", settings.VacationHours.ToString(System.Globalization.CultureInfo.InvariantCulture));
         command.Parameters.AddWithValue("$sickHours", settings.SickHours.ToString(System.Globalization.CultureInfo.InvariantCulture));
         command.Parameters.AddWithValue("$warningThreshold", settings.WarningThresholdMinutes);
+                command.Parameters.AddWithValue("$outlookCc", settings.OutlookCcRecipients);
         command.ExecuteNonQuery();
     }
 
@@ -395,7 +399,7 @@ public sealed class AppDatabase : IDisposable
                 shift1_start_ticks, shift1_end_ticks, shift2_start_ticks,
                 shift2_end_ticks, friday_saturday_shift2_end_ticks,
                 school_cinema_shift1_start_ticks, vacation_hours, sick_hours,
-                warning_threshold_minutes
+                warning_threshold_minutes, outlook_cc_recipients
             FROM settings
             WHERE id = 1;
             """;
@@ -413,7 +417,8 @@ public sealed class AppDatabase : IDisposable
             SchoolCinemaShift1Start = TimeSpan.FromTicks(reader.GetInt64(5)),
             VacationHours = decimal.Parse(reader.GetString(6), System.Globalization.CultureInfo.InvariantCulture),
             SickHours = decimal.Parse(reader.GetString(7), System.Globalization.CultureInfo.InvariantCulture),
-            WarningThresholdMinutes = reader.GetInt32(8)
+            WarningThresholdMinutes = reader.GetInt32(8),
+            OutlookCcRecipients = reader.GetString(9)
         };
     }
 
@@ -506,6 +511,21 @@ public sealed class AppDatabase : IDisposable
                 (AssignmentKind)reader.GetInt32(3)));
         }
         return assignments;
+    }
+
+    public IReadOnlyList<DateOnly> LoadMonthsWithAssignments()
+    {
+        var months = new List<DateOnly>();
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT DISTINCT substr(date, 1, 7)
+            FROM employee_day_assignments
+            ORDER BY 1;
+            """;
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            months.Add(DateOnly.ParseExact(reader.GetString(0) + "-01", "yyyy-MM-dd"));
+        return months;
     }
 
     public void ReplaceEmployeeDayAssignments(
@@ -888,6 +908,28 @@ public sealed class AppDatabase : IDisposable
             VALUES ($name, $from, $to);
             """;
         command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        command.ExecuteNonQuery();
+    }
+
+    public void DeleteHoliday(string name, DateOnly from, DateOnly to)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            DELETE FROM holidays
+            WHERE name = $name AND date_from = $from AND date_to = $to AND manual = 1;
+            """;
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        command.ExecuteNonQuery();
+    }
+
+    public void DeleteSchoolCinemaPeriod(DateOnly from, DateOnly to)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "DELETE FROM school_cinema_periods WHERE date_from = $from AND date_to = $to;";
         command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
         command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
         command.ExecuteNonQuery();

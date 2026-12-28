@@ -3,14 +3,27 @@ namespace Dienstplan.Core;
 public enum ShiftType
 {
     Shift1,
-    Shift2
+    Shift2,
+    // Mitarbeiter übernimmt Schicht 1 und 2; nur in Mitarbeiter-Tageszuordnungen verwendet (neuer Wert, daher rückwärtskompatibel).
+    Both
+}
+
+public static class ShiftTypeExtensions
+{
+    public static bool Covers(this ShiftType? assigned, ShiftType slot)
+        => assigned == slot || (assigned == ShiftType.Both && slot is ShiftType.Shift1 or ShiftType.Shift2);
+
+    public static bool Overlaps(this ShiftType? first, ShiftType? second)
+        => first is not null && second is not null &&
+           (first == second || first == ShiftType.Both || second == ShiftType.Both);
 }
 
 public enum AssignmentKind
 {
     Work,
     Vacation,
-    Sick
+    Sick,
+    Blocked
 }
 
 public sealed record Employee(
@@ -32,6 +45,7 @@ public sealed class DienstplanSettings
     public decimal VacationHours { get; set; } = 8m;
     public decimal SickHours { get; set; } = 8m;
     public int WarningThresholdMinutes { get; set; } = 30;
+    public string OutlookCcRecipients { get; set; } = "";
 }
 
 public sealed record SchoolCinemaPeriod(DateOnly From, DateOnly To);
@@ -71,7 +85,20 @@ public sealed record SpecialEventImportResult(
         : this(importedCount, conflictCount, conflictEvents, Array.Empty<SpecialEventFieldConflict>())
     {
     }
+
+    public IReadOnlyList<UnclearEventRow> UnclearRows { get; init; } = Array.Empty<UnclearEventRow>();
+
+    /// <summary>Neue Events sowie Events mit geändertem Datum oder geänderter Uhrzeit.</summary>
+    public IReadOnlyList<SpecialEvent> ChangedEvents { get; init; } = Array.Empty<SpecialEvent>();
 }
+
+public sealed record UnclearEventRow(
+    int SourceRow,
+    string Fingerprint,
+    string DateText,
+    string TimeText,
+    string Kind,
+    string Cinema);
 
 public sealed record SpecialEventFieldConflict(
     string SourceKey,

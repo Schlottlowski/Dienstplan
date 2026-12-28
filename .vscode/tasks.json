@@ -32,7 +32,7 @@
     {
       "label": "Dienstplan: Publish portable",
       "type": "shell",
-      "command": "dotnet publish .\\Dienstplan.App\\Dienstplan.App.csproj --configuration Release --runtime win-x64 --self-contained true --output .\\artifacts\\publish-win-x64",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\Publish-Portable.ps1",
       "dependsOn": "Dienstplan: Restore",
       "problemMatcher": "$msCompile"
     }
