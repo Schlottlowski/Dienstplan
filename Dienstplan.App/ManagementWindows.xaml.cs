@@ -304,6 +304,17 @@ public sealed class SettingsWindow : Window
         DialogStyle.Apply(this);
         BuildLayout();
         Load();
+        // Laut Regel liegt der Beginn von Schicht 2 30 Minuten vor dem Ende von Schicht 1; Änderung sofort im Feld anzeigen.
+        _shift1End.TextChanged += (_, _) =>
+        {
+            if (TryTime(_shift1End, out var end))
+            {
+                var start = end - TimeSpan.FromMinutes(30);
+                if (start < TimeSpan.Zero)
+                    start += TimeSpan.FromHours(24);
+                _shift2Start.Text = start.ToString(@"hh\:mm");
+            }
+        };
     }
 
     private void BuildLayout()
