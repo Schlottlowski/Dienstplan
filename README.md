@@ -176,3 +176,6 @@ Die priorisierten weiteren Arbeiten sind in
 Schichtbezogene Warnungen stehen in einem Panel rechts, das über den Menüpunkt
 „Warnungen" (mit Anzahl-Badge) ein- und ausgeklappt wird. Ein Klick auf eine
 Warnung springt zum betroffenen Tag im Raster. Das frühere Popup-Fenster entfällt.
+Doppelt vergebene Schichten (zwei Mitarbeitende mit derselben Schicht an einem Tag) werden
+gemeldet; „Beide" zählt für Schicht 1 und 2, derselbe Mitarbeiter mit „Beide" löst keine Warnung
+aus. Urlaub, Krank und Blocker zählen nicht als Besetzung; Wochenende und Events sind keine Ausnahme.
