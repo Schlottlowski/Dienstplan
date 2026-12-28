@@ -67,6 +67,9 @@ public class CellStateAndLogTests
         Assert.Contains(hints, h => h.Kind == CellHintKind.Warning && h.Text == "Uhrzeit fehlt (Premiere)");
         Assert.Contains(hints, h => h.Kind == CellHintKind.ManualTime && h.Shift == ShiftType.Shift2);
         Assert.StartsWith("⚠ Uhrzeit fehlt", ShiftCellHints.Format(hints));
+        Assert.All(hints, h => Assert.Equal(
+            h.Kind == CellHintKind.Warning ? RuleSeverity.Warning : RuleSeverity.Info, h.Severity));
+        Assert.Contains(hints, h => h.Severity == RuleSeverity.Info);
     }
 
     [Fact]

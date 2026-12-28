@@ -160,8 +160,8 @@ Die priorisierten weiteren Arbeiten sind in
 - Sidebar mit Navigation, Topbar mit Monatswechsel, „Heute", Umschalter
   Schichten/Matrix, „Mehr"-Menü (Import, Veranstaltungen), Export und Speichern
   inklusive „Ungespeichert"-Anzeige.
-- Raster: Wochenenden und heutiger Tag hervorgehoben, Schicht 1/2 farbig, Veranstaltungsmarker (●)
-  mit Tooltip, Warnmarker (⚠). Die Schichtansicht zeigt je Schicht nur Mitarbeitende und Zeit; Urlaub,
+- Raster: Wochenenden und heutiger Tag hervorgehoben, Schicht 1/2 farbig, Veranstaltungsmarker (●, blau)
+  mit Tooltip, Infomarker (ⓘ, blau), Warnmarker (⚠, orange). Die Schichtansicht zeigt je Schicht nur Mitarbeitende und Zeit; Urlaub,
   Krank und Blocker werden ausschließlich in der Matrixansicht gesetzt (farbig) und belegen
   in der Schichtansicht keine Schicht. Bestehende Einträge bleiben beim Bearbeiten erhalten.
 - Gegenschicht: Nach dem Setzen einer Arbeitsschicht (Früh/Spät, jeder Wochentag) erscheint
@@ -183,3 +183,14 @@ Warnung springt zum betroffenen Tag im Raster. Das frühere Popup-Fenster entfä
 Doppelt vergebene Schichten (zwei Mitarbeitende mit derselben Schicht an einem Tag) werden
 gemeldet; „Beide" zählt für Schicht 1 und 2, derselbe Mitarbeiter mit „Beide" löst keine Warnung
 aus. Urlaub, Krank und Blocker zählen nicht als Besetzung; Wochenende und Events sind keine Ausnahme.
+
+**Info vs. Warnung (Severity):** Einträge haben eine Schwere (`RuleSeverity`).
+- **Warnung** (orange ⚠): echte Planungsprobleme, z. B. Unterbesetzung, fehlende
+  Mitarbeiterzuordnung, fehlende Event-Uhrzeit, Event außerhalb der Schichten. Neue
+  Regeln sind standardmäßig Warnungen.
+- **Info** (blau ⓘ): zur Kenntnis, z. B. Schichtzeit-Änderungen (manuelle Abweichung
+  über der Warngrenze); Sonderveranstaltungen (●) und Import-/Zeithinweise sind
+  ebenfalls Infos und blau bzw. neutral dargestellt.
+
+Das Panel listet Warnungen vor Infos; das Badge im Menü zählt nur Warnungen. Tage
+zeigen ⚠ und/oder ⓘ, die Fußzeile fasst beides getrennt zusammen.

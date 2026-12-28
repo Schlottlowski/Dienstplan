@@ -138,7 +138,7 @@ public sealed class EmployeeManagerWindow : Window
         var factory = new FrameworkElementFactory(typeof(Button));
         factory.SetValue(ContentControl.ContentProperty, "Löschen");
         factory.SetValue(FrameworkElement.StyleProperty, Application.Current.FindResource("GhostButton"));
-        factory.SetValue(Control.ForegroundProperty, Application.Current.FindResource("WarnBrush"));
+        factory.SetValue(Control.ForegroundProperty, Application.Current.FindResource("DangerBrush"));
         factory.SetValue(FrameworkElement.MinHeightProperty, 28.0);
         factory.SetValue(Control.PaddingProperty, new Thickness(10, 2, 10, 2));
         factory.SetBinding(Button.TagProperty, new System.Windows.Data.Binding("."));
