@@ -172,6 +172,8 @@
                           CanUserDeleteRows="False"
                           CanUserReorderColumns="False"
                           FrozenColumnCount="1"
+                          HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto"
                           CellEditEnding="ScheduleGrid_CellEditEnding"/>
             </Border>
 
