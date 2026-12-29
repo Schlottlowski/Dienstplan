@@ -63,8 +63,18 @@ public partial class MainWindow : Window
     private async Task CheckHolidaysForYearChangeAsync()
     {
         var today = DateTime.Today;
+        var years = new[] { today.Year, today.Month >= 11 ? today.Year + 1 : today.Year }.Distinct().ToArray();
+        var publicHolidaysChanged = false;
+        foreach (var year in years)
+            publicHolidaysChanged |= await PublicHolidaySync.EnsureYearAsync(_database, year);
+        if (publicHolidaysChanged)
+        {
+            ScheduleGrid.CommitEdit(DataGridEditingUnit.Row, true);
+            LoadMonth();
+        }
+
         var holidays = _database.LoadHolidays();
-        var missing = new[] { today.Year, today.Month >= 11 ? today.Year + 1 : today.Year }
+        var missing = years
             .FirstOrDefault(year => !SchoolHolidayClient.HasHolidaysInYear(holidays, year));
         if (missing == 0)
             return;
@@ -281,6 +291,10 @@ public partial class MainWindow : Window
             _database.LoadHolidays(from, to),
             _database.LoadSchoolCinemaPeriods(from, to));
 
+        _publicHolidayDates = HolidayBonusPolicy.Enabled
+            ? _database.LoadPublicHolidays(from, to).Select(h => h.Date).ToHashSet()
+            : [];
+
         _latestChanges = CellChangeInfo.LatestByDate(_database.LoadChangeLog(5000));
         if (_isMatrixView)
             BuildMatrixView();
@@ -292,6 +306,7 @@ public partial class MainWindow : Window
     }
 
     private HolidayCalendar _holidayCalendar = new([]);
+    private HashSet<DateOnly> _publicHolidayDates = [];
 
     private IReadOnlyDictionary<DateOnly, ChangeLogEntry> _latestChanges = new Dictionary<DateOnly, ChangeLogEntry>();
 
@@ -931,12 +946,15 @@ public partial class MainWindow : Window
                     EmployeeId = item.EmployeeId,
                     Kind = item.Kind
                 });
-            days.Add(calculator.CalculateDay(date, assignments, resolved));
+            days.Add(calculator.CalculateDay(
+                date, assignments, resolved, _employees,
+                HolidayBonusPolicy.IsBonusDay(date, _publicHolidayDates)));
         }
 
         var total = calculator.CalculatePeriod(days);
+        var bonusText = HolidayBonusPolicy.Enabled ? $", Zuschlag {total.BonusHours:0.##} h" : "";
         HoursSummaryText.Text =
-            $"Monatssumme: {total.TotalHours:0.##} h (gearbeitet {total.WorkedHours:0.##} h, Urlaub {total.VacationHours:0.##} h, Krank {total.SickHours:0.##} h)";
+            $"Monatssumme: {total.TotalHours:0.##} h (gearbeitet {total.WorkedHours:0.##} h, Urlaub {total.VacationHours:0.##} h, Krank {total.SickHours:0.##} h{bonusText})";
     }
 
     private void ScheduleGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)

@@ -74,6 +74,9 @@ public sealed class ExcelExporter
                 .GroupBy(shift => (shift.Date, shift.Shift))
                 .ToDictionary(group => group.Key, group => group.First());
             var events = _database.LoadSpecialEvents(fromMonth, rangeEnd.AddDays(1));
+            var publicHolidays = HolidayBonusPolicy.Enabled
+                ? _database.LoadPublicHolidays(fromMonth, rangeEnd)
+                : [];
             var settings = _database.LoadSettings();
             var schoolCinemaPeriods = _database.LoadSchoolCinemaPeriods();
             var engine = new ShiftPlanEngine(settings, schoolCinemaPeriods);
@@ -89,6 +92,7 @@ public sealed class ExcelExporter
                     shiftAssignments,
                     shiftLookup,
                     events,
+                    publicHolidays,
                     engine,
                     settings);
             }
@@ -159,6 +163,7 @@ public sealed class ExcelExporter
         IReadOnlyList<ShiftAssignment> shiftAssignments,
         IReadOnlyDictionary<(DateOnly Date, ShiftType Shift), ShiftAssignment> shiftLookup,
         IReadOnlyList<SpecialEvent> events,
+        IReadOnlyList<PublicHoliday> publicHolidays,
         ShiftPlanEngine engine,
         DienstplanSettings settings)
     {
@@ -195,7 +200,8 @@ public sealed class ExcelExporter
         var monthEnd = new DateOnly(month.Year, month.Month,
             DateTime.DaysInMonth(month.Year, month.Month));
 
-        var totals = employees.ToDictionary(e => e.Id, _ => new decimal[3], StringComparer.Ordinal);
+        var totals = employees.ToDictionary(e => e.Id, _ => new decimal[4], StringComparer.Ordinal);
+        var publicHolidayDates = publicHolidays.Select(h => h.Date).ToHashSet();
 
         for (var day = month; day <= monthEnd; day = day.AddDays(1))
         {
@@ -203,10 +209,12 @@ public sealed class ExcelExporter
             sheet.Cell(dayRow, 1).Value = day.ToDateTime(TimeOnly.MinValue);
             sheet.Cell(dayRow, 1).Style.DateFormat.Format = "dd.MM.yyyy";
 
+            var isBonusDay = HolidayBonusPolicy.IsBonusDay(day, publicHolidayDates);
             var assignmentsForDay = employeeAssignments.Where(a => a.Date == day).ToArray();
             decimal dayWorked = 0m;
             decimal dayVacation = 0m;
             decimal daySick = 0m;
+            decimal dayBonus = 0m;
 
             for (var employeeIndex = 0; employeeIndex < NameColumns.Length; employeeIndex++)
             {
@@ -258,6 +266,10 @@ public sealed class ExcelExporter
                     }
                     totals[employee.Id][0] += employeeHours;
                     dayWorked += employeeHours;
+                    var bonus = HolidayBonusPolicy.BonusFor(employee, isBonusDay);
+                    employeeHours += bonus;
+                    totals[employee.Id][3] += bonus;
+                    dayBonus += bonus;
                 }
                 else if (vacationAssignment != null)
                 {
@@ -281,7 +293,7 @@ public sealed class ExcelExporter
                 sheet.Cell(dayRow, hoursColumn).Value = employeeHours;
             }
 
-            sheet.Cell(dayRow, 41).Value = dayWorked + dayVacation + daySick;
+            sheet.Cell(dayRow, 41).Value = dayWorked + dayVacation + daySick + dayBonus;
             sheet.Cell(dayRow, 42).Value = dayWorked;
             sheet.Cell(dayRow, 43).Value = BuildDayHints(day, events, GetShift, engine);
         }
@@ -289,11 +301,14 @@ public sealed class ExcelExporter
         var monthWorkedTotal = totals.Values.Sum(t => t[0]);
         var monthVacationTotal = totals.Values.Sum(t => t[1]);
         var monthSickTotal = totals.Values.Sum(t => t[2]);
+        var monthBonusTotal = totals.Values.Sum(t => t[3]);
+        var monthTotal = monthWorkedTotal + monthVacationTotal + monthSickTotal + monthBonusTotal;
         var perEmployee = employees
             .Select(e => (Employee: e,
                 Worked: totals[e.Id][0],
                 Vacation: totals[e.Id][1],
                 Sick: totals[e.Id][2],
+                Bonus: totals[e.Id][3],
                 Total: totals[e.Id].Sum()))
             .ToList();
 
@@ -306,13 +321,13 @@ public sealed class ExcelExporter
                 : 0m;
         }
 
-        sheet.Cell(34, 41).Value = monthWorkedTotal + monthVacationTotal + monthSickTotal;
+        sheet.Cell(34, 41).Value = monthTotal;
         sheet.Cell(34, 42).Value = monthWorkedTotal;
 
         sheet.Cell(35, 43).Value = "Gesamt tatsächlich gearbeitet";
         sheet.Cell(35, 44).Value = monthWorkedTotal;
-        sheet.Cell(36, 43).Value = "Gesamt mit Urlaub/Krankheit";
-        sheet.Cell(36, 44).Value = monthWorkedTotal + monthVacationTotal + monthSickTotal;
+        sheet.Cell(36, 43).Value = "Gesamt mit Urlaub/Krankheit/Zuschlag";
+        sheet.Cell(36, 44).Value = monthTotal;
 
         var summaryStartRow = 38;
         sheet.Cell(summaryStartRow, 1).Value = "Mitarbeiter";
@@ -320,6 +335,7 @@ public sealed class ExcelExporter
         sheet.Cell(summaryStartRow, 3).Value = "Gearbeitet";
         sheet.Cell(summaryStartRow, 4).Value = "Urlaub";
         sheet.Cell(summaryStartRow, 5).Value = "Krank";
+        sheet.Cell(summaryStartRow, 6).Value = "Zuschlag";
 
         var row = summaryStartRow + 1;
         foreach (var item in perEmployee)
@@ -329,14 +345,16 @@ public sealed class ExcelExporter
             sheet.Cell(row, 3).Value = item.Worked;
             sheet.Cell(row, 4).Value = item.Vacation;
             sheet.Cell(row, 5).Value = item.Sick;
+            sheet.Cell(row, 6).Value = item.Bonus;
             row++;
         }
 
         sheet.Cell(row, 1).Value = "Gesamt alle Mitarbeitenden";
-        sheet.Cell(row, 2).Value = monthWorkedTotal + monthVacationTotal + monthSickTotal;
+        sheet.Cell(row, 2).Value = monthTotal;
         sheet.Cell(row, 3).Value = monthWorkedTotal;
         sheet.Cell(row, 4).Value = monthVacationTotal;
         sheet.Cell(row, 5).Value = monthSickTotal;
+        sheet.Cell(row, 6).Value = monthBonusTotal;
 
         row += 2;
         sheet.Cell(row, 1).Value = "Sonderveranstaltungen";
