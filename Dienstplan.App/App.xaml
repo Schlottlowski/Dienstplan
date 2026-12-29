@@ -38,6 +38,10 @@
         <SolidColorBrush x:Key="WeekendBrush" Color="#F5F6F9"/>
         <SolidColorBrush x:Key="HolidayBrush" Color="#FFF6DC"/>
         <SolidColorBrush x:Key="TodayBrush" Color="#FFF5F6"/>
+        <SolidColorBrush x:Key="DateEventBrush" Color="#BFDDF7"/>
+        <SolidColorBrush x:Key="DateWarningBrush" Color="#FFCF9F"/>
+        <SolidColorBrush x:Key="DateCinemaBrush" Color="#DCCFF5"/>
+        <SolidColorBrush x:Key="DateHolidayBrush" Color="#FFE8A8"/>
         <SolidColorBrush x:Key="HoverBrush" Color="#F1F4F9"/>
 
         <FontFamily x:Key="IconFont">Segoe MDL2 Assets</FontFamily>
@@ -76,6 +80,60 @@
                 </Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate>
+
+        <Style TargetType="ContextMenu">
+            <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="HasDropShadow" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Margin="0,0,8,8" Padding="4" Background="{StaticResource SurfaceBrush}"
+                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.18" Color="#1B2230"/>
+                            </Border.Effect>
+                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"
+                                              MinWidth="190"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource HoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+            <Setter Property="Margin" Value="8,4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Background="{StaticResource BorderBrush}"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
         <Style TargetType="Button">
             <Setter Property="MinHeight" Value="36"/>
@@ -434,16 +492,16 @@
 
         <!-- Datumszellen (Schichtansicht: Eigenschaften, Matrix: DataRow-Spalten) -->
         <DataTemplate x:Key="DateCellShift">
-            <Grid Background="Transparent" ToolTip="{Binding DateTip}">
+            <Grid Background="Transparent">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="34"/>
+                    <ColumnDefinition Width="28"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="Weekday" Text="{Binding Weekday}" FontWeight="SemiBold"/>
                 <TextBlock Grid.Column="1" Text="{Binding DayText}" Foreground="{StaticResource MutedBrush}"/>
-                <TextBlock Grid.Column="2" Text="●" Margin="8,0,0,0" FontSize="9" VerticalAlignment="Center"
+                <TextBlock Grid.Column="2" Text="●" Margin="4,0,0,0" FontSize="9" VerticalAlignment="Center"
                            Foreground="{StaticResource InfoBrush}"
                            Visibility="{Binding HasEvents, Converter={StaticResource BoolToVisibility}}"/>
                 <StackPanel Grid.Column="3" Orientation="Horizontal">
@@ -461,21 +519,19 @@
         </DataTemplate>
 
         <DataTemplate x:Key="DateCellMatrix">
-            <Grid Background="Transparent" ToolTip="{Binding Path=[__Tip]}">
+            <Grid Background="Transparent">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="34"/>
+                    <ColumnDefinition Width="28"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="Weekday" Text="{Binding Path=[__Weekday]}" FontWeight="SemiBold"/>
                 <TextBlock Grid.Column="1" Text="{Binding Path=[__Day]}" Foreground="{StaticResource MutedBrush}"/>
-                <TextBlock Grid.Column="2" Text="●" Margin="8,0,0,0" FontSize="9" VerticalAlignment="Center"
+                <TextBlock Grid.Column="2" Text="●" Margin="4,0,0,0" FontSize="9" VerticalAlignment="Center"
                            Foreground="{StaticResource InfoBrush}"
                            Visibility="{Binding Path=[__Events], Converter={StaticResource BoolToVisibility}}"/>
                 <StackPanel Grid.Column="3" Orientation="Horizontal">
-                    <TextBlock Text="{Binding Path=[__Log]}" Foreground="{StaticResource MutedBrush}"
-                               Margin="0,0,4,0" ToolTip="{Binding Path=[__LogTip]}"/>
                     <TextBlock Text="ⓘ" Foreground="{StaticResource InfoBrush}" Margin="0,0,4,0"
                                Visibility="{Binding Path=[__Info], Converter={StaticResource BoolToVisibility}}"/>
                     <TextBlock Text="⚠" Foreground="{StaticResource WarnBrush}"

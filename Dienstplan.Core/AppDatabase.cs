@@ -89,6 +89,11 @@ public sealed class AppDatabase : IDisposable
                 manual INTEGER NOT NULL DEFAULT 1
             );
 
+            CREATE TABLE IF NOT EXISTS public_holidays (
+                date TEXT PRIMARY KEY,
+                name TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS school_cinema_periods (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
@@ -884,6 +889,45 @@ public sealed class AppDatabase : IDisposable
         }
         transaction.Commit();
         return new HolidayUpdateResult(imported, manualConflicts, imported.Count);
+    }
+
+    // Ersetzt alle gesetzlichen Feiertage im Zeitraum (Quelle: IPublicHolidayProvider).
+    public void ReplacePublicHolidays(IReadOnlyList<PublicHoliday> holidays, DateOnly from, DateOnly to)
+    {
+        using var transaction = _connection.BeginTransaction();
+        using var command = _connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM public_holidays WHERE date >= $from AND date <= $to;";
+        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        command.ExecuteNonQuery();
+
+        command.CommandText = "INSERT OR REPLACE INTO public_holidays (date, name) VALUES ($date, $name);";
+        foreach (var holiday in holidays.Where(h => h.Date >= from && h.Date <= to))
+        {
+            command.Parameters.Clear();
+            command.Parameters.AddWithValue("$date", holiday.Date.ToString("yyyy-MM-dd"));
+            command.Parameters.AddWithValue("$name", holiday.Name);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    public IReadOnlyList<PublicHoliday> LoadPublicHolidays(DateOnly from, DateOnly to)
+    {
+        var holidays = new List<PublicHoliday>();
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT date, name FROM public_holidays
+            WHERE date >= $from AND date <= $to
+            ORDER BY date;
+            """;
+        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd"));
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            holidays.Add(new PublicHoliday(DateOnly.ParseExact(reader.GetString(0), "yyyy-MM-dd"), reader.GetString(1)));
+        return holidays;
     }
 
     public void AddHoliday(string name, DateOnly from, DateOnly to, bool manual)

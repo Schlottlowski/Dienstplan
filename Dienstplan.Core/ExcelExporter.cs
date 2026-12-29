@@ -1,4 +1,4 @@
-using ClosedXML.Excel;
+﻿using ClosedXML.Excel;
 
 namespace Dienstplan.Core;
 
@@ -74,9 +74,13 @@ public sealed class ExcelExporter
                 .GroupBy(shift => (shift.Date, shift.Shift))
                 .ToDictionary(group => group.Key, group => group.First());
             var events = _database.LoadSpecialEvents(fromMonth, rangeEnd.AddDays(1));
+            var publicHolidays = HolidayBonusPolicy.Enabled
+                ? _database.LoadPublicHolidays(fromMonth, rangeEnd)
+                : [];
             var settings = _database.LoadSettings();
             var schoolCinemaPeriods = _database.LoadSchoolCinemaPeriods();
             var engine = new ShiftPlanEngine(settings, schoolCinemaPeriods);
+            var schoolHolidays = _database.LoadHolidays(fromMonth, rangeEnd);
 
             for (var month = fromMonth; month <= toMonth; month = month.AddMonths(1))
             {
@@ -89,11 +93,17 @@ public sealed class ExcelExporter
                     shiftAssignments,
                     shiftLookup,
                     events,
+                    publicHolidays,
                     engine,
-                    settings);
+                    settings,
+                    schoolHolidays,
+                    schoolCinemaPeriods);
             }
 
-            workbook.SaveAs(outputPath);
+            ConvertFormulasToValues(workbook);
+            using var buffer = new MemoryStream();
+            workbook.SaveAs(buffer);
+            File.WriteAllBytes(outputPath, StripMacroParts(buffer.ToArray()));
         }
         finally
         {
@@ -103,6 +113,57 @@ public sealed class ExcelExporter
         var monthCount = ((toMonth.Year - fromMonth.Year) * 12)
                          + toMonth.Month - fromMonth.Month + 1;
         return new ExcelExportResult(outputPath, fromMonth, toMonth, monthCount);
+    }
+
+    private static void ConvertFormulasToValues(XLWorkbook workbook)
+    {
+        foreach (var sheet in workbook.Worksheets)
+        {
+            foreach (var cell in sheet.CellsUsed(XLCellsUsedOptions.All).Where(c => c.HasFormula).ToArray())
+            {
+                var value = cell.CachedValue;
+                cell.Clear(XLClearOptions.Contents);
+                if (!value.IsBlank)
+                    cell.Value = value;
+            }
+        }
+    }
+
+    // Eine .xlsm-Vorlage hinterlässt den Makro-Content-Type; für eine normale .xlsx wird er ersetzt.
+    private static byte[] StripMacroParts(byte[] source)
+    {
+        using var input = new MemoryStream(source);
+        using var output = new MemoryStream();
+        using (var read = new System.IO.Compression.ZipArchive(input, System.IO.Compression.ZipArchiveMode.Read))
+        using (var write = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            foreach (var entry in read.Entries)
+            {
+                if (entry.FullName.EndsWith("vbaProject.bin", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var target = write.CreateEntry(entry.FullName);
+                using var entryIn = entry.Open();
+                using var entryOut = target.Open();
+                if (entry.FullName is "[Content_Types].xml" || entry.FullName.EndsWith(".rels", StringComparison.Ordinal))
+                {
+                    using var reader = new StreamReader(entryIn);
+                    var text = reader.ReadToEnd()
+                        .Replace("application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml")
+                        .Replace("application/vnd.ms-office.vbaProject", "application/octet-stream");
+                    text = System.Text.RegularExpressions.Regex.Replace(
+                        text, "<(Relationship|Override) [^>]*vbaProject[^>]*/>", "");
+                    using var writer = new StreamWriter(entryOut, new System.Text.UTF8Encoding(false));
+                    writer.Write(text);
+                }
+                else
+                {
+                    entryIn.CopyTo(entryOut);
+                }
+            }
+        }
+        return output.ToArray();
     }
 
     private static XLWorkbook CreateWorkbook(string? templatePath)
@@ -159,8 +220,11 @@ public sealed class ExcelExporter
         IReadOnlyList<ShiftAssignment> shiftAssignments,
         IReadOnlyDictionary<(DateOnly Date, ShiftType Shift), ShiftAssignment> shiftLookup,
         IReadOnlyList<SpecialEvent> events,
+        IReadOnlyList<PublicHoliday> publicHolidays,
         ShiftPlanEngine engine,
-        DienstplanSettings settings)
+        DienstplanSettings settings,
+        IReadOnlyList<Holiday> schoolHolidays,
+        IReadOnlyList<SchoolCinemaPeriod> schoolCinemaPeriods)
     {
         sheet.Cell("A1").Value = $"Dienstplan {MonthNames[month.Month - 1]} {month.Year}";
         sheet.Cell(2, 41).Value = "Tag ges.";
@@ -195,7 +259,8 @@ public sealed class ExcelExporter
         var monthEnd = new DateOnly(month.Year, month.Month,
             DateTime.DaysInMonth(month.Year, month.Month));
 
-        var totals = employees.ToDictionary(e => e.Id, _ => new decimal[3], StringComparer.Ordinal);
+        var totals = employees.ToDictionary(e => e.Id, _ => new decimal[4], StringComparer.Ordinal);
+        var publicHolidayDates = publicHolidays.Select(h => h.Date).ToHashSet();
 
         for (var day = month; day <= monthEnd; day = day.AddDays(1))
         {
@@ -203,10 +268,13 @@ public sealed class ExcelExporter
             sheet.Cell(dayRow, 1).Value = day.ToDateTime(TimeOnly.MinValue);
             sheet.Cell(dayRow, 1).Style.DateFormat.Format = "dd.MM.yyyy";
 
+            var isBonusDay = HolidayBonusPolicy.IsBonusDay(day, publicHolidayDates);
             var assignmentsForDay = employeeAssignments.Where(a => a.Date == day).ToArray();
+            var hints = BuildDayHints(day, events, GetShift, engine);
             decimal dayWorked = 0m;
             decimal dayVacation = 0m;
             decimal daySick = 0m;
+            decimal dayBonus = 0m;
 
             for (var employeeIndex = 0; employeeIndex < NameColumns.Length; employeeIndex++)
             {
@@ -258,6 +326,10 @@ public sealed class ExcelExporter
                     }
                     totals[employee.Id][0] += employeeHours;
                     dayWorked += employeeHours;
+                    var bonus = HolidayBonusPolicy.BonusFor(employee, isBonusDay);
+                    employeeHours += bonus;
+                    totals[employee.Id][3] += bonus;
+                    dayBonus += bonus;
                 }
                 else if (vacationAssignment != null)
                 {
@@ -279,21 +351,39 @@ public sealed class ExcelExporter
                 }
 
                 sheet.Cell(dayRow, hoursColumn).Value = employeeHours;
+
+                if (workAssignment != null)
+                    HighlightShift(sheet, dayRow, nameColumn, workAssignment.Shift, hints);
             }
 
-            sheet.Cell(dayRow, 41).Value = dayWorked + dayVacation + daySick;
+            sheet.Cell(dayRow, 41).Value = dayWorked + dayVacation + daySick + dayBonus;
             sheet.Cell(dayRow, 42).Value = dayWorked;
-            sheet.Cell(dayRow, 43).Value = BuildDayHints(day, events, GetShift, engine);
+            var hintCell = sheet.Cell(dayRow, 43);
+            hintCell.Value = hints.Text;
+            if (hints.HasEvent)
+                HighlightWarning(hintCell, EventWarningFill, XLColor.Black);
+            else if (hints.HasManualTime)
+                HighlightWarning(hintCell, ManualTimeFill, XLColor.Black);
+
+            if (schoolCinemaPeriods.Any(p => day >= p.From && day <= p.To))
+                sheet.Cell(dayRow, 1).Style.Fill.BackgroundColor = SchoolCinemaFill;
+            else if (schoolHolidays.Any(h => day >= h.From && day <= h.To))
+                sheet.Cell(dayRow, 1).Style.Fill.BackgroundColor = SchoolHolidayFill;
         }
+
+        WriteLegend(sheet);
 
         var monthWorkedTotal = totals.Values.Sum(t => t[0]);
         var monthVacationTotal = totals.Values.Sum(t => t[1]);
         var monthSickTotal = totals.Values.Sum(t => t[2]);
+        var monthBonusTotal = totals.Values.Sum(t => t[3]);
+        var monthTotal = monthWorkedTotal + monthVacationTotal + monthSickTotal + monthBonusTotal;
         var perEmployee = employees
             .Select(e => (Employee: e,
                 Worked: totals[e.Id][0],
                 Vacation: totals[e.Id][1],
                 Sick: totals[e.Id][2],
+                Bonus: totals[e.Id][3],
                 Total: totals[e.Id].Sum()))
             .ToList();
 
@@ -306,13 +396,13 @@ public sealed class ExcelExporter
                 : 0m;
         }
 
-        sheet.Cell(34, 41).Value = monthWorkedTotal + monthVacationTotal + monthSickTotal;
+        sheet.Cell(34, 41).Value = monthTotal;
         sheet.Cell(34, 42).Value = monthWorkedTotal;
 
         sheet.Cell(35, 43).Value = "Gesamt tatsächlich gearbeitet";
         sheet.Cell(35, 44).Value = monthWorkedTotal;
-        sheet.Cell(36, 43).Value = "Gesamt mit Urlaub/Krankheit";
-        sheet.Cell(36, 44).Value = monthWorkedTotal + monthVacationTotal + monthSickTotal;
+        sheet.Cell(36, 43).Value = "Gesamt mit Urlaub/Krankheit/Zuschlag";
+        sheet.Cell(36, 44).Value = monthTotal;
 
         var summaryStartRow = 38;
         sheet.Cell(summaryStartRow, 1).Value = "Mitarbeiter";
@@ -320,6 +410,7 @@ public sealed class ExcelExporter
         sheet.Cell(summaryStartRow, 3).Value = "Gearbeitet";
         sheet.Cell(summaryStartRow, 4).Value = "Urlaub";
         sheet.Cell(summaryStartRow, 5).Value = "Krank";
+        sheet.Cell(summaryStartRow, 6).Value = "Zuschlag";
 
         var row = summaryStartRow + 1;
         foreach (var item in perEmployee)
@@ -329,14 +420,16 @@ public sealed class ExcelExporter
             sheet.Cell(row, 3).Value = item.Worked;
             sheet.Cell(row, 4).Value = item.Vacation;
             sheet.Cell(row, 5).Value = item.Sick;
+            sheet.Cell(row, 6).Value = item.Bonus;
             row++;
         }
 
         sheet.Cell(row, 1).Value = "Gesamt alle Mitarbeitenden";
-        sheet.Cell(row, 2).Value = monthWorkedTotal + monthVacationTotal + monthSickTotal;
+        sheet.Cell(row, 2).Value = monthTotal;
         sheet.Cell(row, 3).Value = monthWorkedTotal;
         sheet.Cell(row, 4).Value = monthVacationTotal;
         sheet.Cell(row, 5).Value = monthSickTotal;
+        sheet.Cell(row, 6).Value = monthBonusTotal;
 
         row += 2;
         sheet.Cell(row, 1).Value = "Sonderveranstaltungen";
@@ -356,7 +449,77 @@ public sealed class ExcelExporter
         }
     }
 
-    private static string BuildDayHints(
+    private static readonly XLColor EventWarningFill = XLColor.FromHtml("#7CE08A");
+    private static readonly XLColor ManualTimeFill = XLColor.FromHtml("#FFB000");
+    private static readonly XLColor SchoolHolidayFill = XLColor.FromHtml("#FFF2B3");
+    private static readonly XLColor SchoolCinemaFill = XLColor.FromHtml("#E4D7F7");
+
+    private readonly record struct DayHints(
+        string Text,
+        bool HasEvent,
+        bool Manual1,
+        bool Manual2,
+        string EventText)
+    {
+        public bool HasManualTime => Manual1 || Manual2;
+    }
+
+    private static void HighlightWarning(IXLCell cell, XLColor fill, XLColor font)
+    {
+        cell.Style.Fill.BackgroundColor = fill;
+        cell.Style.Font.FontColor = font;
+        cell.Style.Font.Bold = true;
+    }
+
+    // Markiert Schichtzellen (Von/Bis/Stunden) und hinterlegt den Hinweis als Kommentar am Von-Feld.
+    private static void HighlightShift(
+        IXLWorksheet sheet,
+        int dayRow,
+        int nameColumn,
+        ShiftType? shift,
+        DayHints hints)
+    {
+        var manual = shift switch
+        {
+            ShiftType.Shift1 => hints.Manual1,
+            ShiftType.Shift2 => hints.Manual2,
+            ShiftType.Both => hints.HasManualTime,
+            _ => false
+        };
+        if (!hints.HasEvent && !manual)
+            return;
+
+        var comment = new List<string>();
+        if (hints.HasEvent)
+            comment.Add(hints.EventText);
+        if (manual)
+            comment.Add("Dienstzeit manuell angepasst");
+
+        var fill = hints.HasEvent ? EventWarningFill : ManualTimeFill;
+        var font = XLColor.Black;
+        for (var column = nameColumn; column <= nameColumn + 2; column++)
+            HighlightWarning(sheet.Cell(dayRow, column), fill, font);
+
+        var cell = sheet.Cell(dayRow, nameColumn);
+        cell.CreateComment().AddText("⚠ " + string.Join("\n", comment));
+    }
+
+    private static void WriteLegend(IXLWorksheet sheet)
+    {
+        const int column = 43;
+        sheet.Cell(38, column).Value = "Legende";
+        sheet.Cell(38, column).Style.Font.Bold = true;
+        sheet.Cell(39, column).Value = "⚠ Sonderveranstaltung (alle Schichten des Tages, Hinweis als Kommentar)";
+        HighlightWarning(sheet.Cell(39, column), EventWarningFill, XLColor.Black);
+        sheet.Cell(40, column).Value = "⚠ Manuell angepasste Dienstzeit (betroffene Schicht, Hinweis als Kommentar)";
+        HighlightWarning(sheet.Cell(40, column), ManualTimeFill, XLColor.Black);
+        sheet.Cell(41, column).Value = "Datum: Schulferien";
+        sheet.Cell(41, column).Style.Fill.BackgroundColor = SchoolHolidayFill;
+        sheet.Cell(42, column).Value = "Datum: Schulkinowochen";
+        sheet.Cell(42, column).Style.Fill.BackgroundColor = SchoolCinemaFill;
+    }
+
+    private static DayHints BuildDayHints(
         DateOnly day,
         IReadOnlyList<SpecialEvent> events,
         Func<DateOnly, ShiftType, ShiftAssignment> getShift,
@@ -384,11 +547,18 @@ public sealed class ExcelExporter
             }
         }
 
-        if (getShift(day, ShiftType.Shift1) is { StartIsManual: true } or { EndIsManual: true })
+        var hasEvent = parts.Count > 0;
+        var eventText = string.Join("\n", parts.Distinct());
+        var manual1 = getShift(day, ShiftType.Shift1) is { StartIsManual: true } or { EndIsManual: true };
+        var manual2 = getShift(day, ShiftType.Shift2) is { StartIsManual: true } or { EndIsManual: true };
+        if (manual1)
             parts.Add("Schicht 1 manuell");
-        if (getShift(day, ShiftType.Shift2) is { StartIsManual: true } or { EndIsManual: true })
+        if (manual2)
             parts.Add("Schicht 2 manuell");
 
-        return string.Join(" | ", parts.Distinct());
+        var text = string.Join(" | ", parts.Distinct());
+        if (hasEvent || manual1 || manual2)
+            text = "⚠ " + text;
+        return new DayHints(text, hasEvent, manual1, manual2, eventText);
     }
 }

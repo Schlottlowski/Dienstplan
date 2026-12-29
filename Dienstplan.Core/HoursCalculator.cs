@@ -4,17 +4,19 @@ public sealed record DailyHours(
     DateOnly Date,
     decimal WorkedHours,
     decimal VacationHours,
-    decimal SickHours)
+    decimal SickHours,
+    decimal BonusHours = 0m)
 {
-    public decimal TotalHours => WorkedHours + VacationHours + SickHours;
+    public decimal TotalHours => WorkedHours + VacationHours + SickHours + BonusHours;
 }
 
 public sealed record PeriodHours(
     decimal WorkedHours,
     decimal VacationHours,
-    decimal SickHours)
+    decimal SickHours,
+    decimal BonusHours = 0m)
 {
-    public decimal TotalHours => WorkedHours + VacationHours + SickHours;
+    public decimal TotalHours => WorkedHours + VacationHours + SickHours + BonusHours;
 }
 
 public sealed class HoursCalculator
@@ -29,7 +31,9 @@ public sealed class HoursCalculator
     public DailyHours CalculateDay(
         DateOnly date,
         IEnumerable<ShiftAssignment> assignments,
-        IEnumerable<ResolvedShift> resolvedShifts)
+        IEnumerable<ResolvedShift> resolvedShifts,
+        IEnumerable<Employee>? employees = null,
+        bool isHolidayBonusDay = false)
     {
         var resolvedByShift = resolvedShifts.ToDictionary(s => s.Shift);
         decimal worked = 0m;
@@ -62,7 +66,20 @@ public sealed class HoursCalculator
             }
         }
 
-        return new DailyHours(date, worked, vacation, sick);
+        // Zuschlag einmal je Mitarbeiter und Tag, unabhängig von der Schichtanzahl.
+        decimal bonus = 0m;
+        if (employees is not null && isHolidayBonusDay)
+        {
+            var workers = assignments
+                .Where(a => a.Date == date && a.Kind == AssignmentKind.Work && a.EmployeeId is not null)
+                .Select(a => a.EmployeeId!)
+                .ToHashSet(StringComparer.Ordinal);
+            bonus = employees
+                .Where(e => workers.Contains(e.Id))
+                .Sum(e => HolidayBonusPolicy.BonusFor(e, isBonusDay: true));
+        }
+
+        return new DailyHours(date, worked, vacation, sick, bonus);
     }
 
     public PeriodHours CalculatePeriod(
@@ -72,6 +89,7 @@ public sealed class HoursCalculator
         return new PeriodHours(
             values.Sum(v => v.WorkedHours),
             values.Sum(v => v.VacationHours),
-            values.Sum(v => v.SickHours));
+            values.Sum(v => v.SickHours),
+            values.Sum(v => v.BonusHours));
     }
 }

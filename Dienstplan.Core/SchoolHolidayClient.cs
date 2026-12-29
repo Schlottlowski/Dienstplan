@@ -101,7 +101,7 @@ public sealed class SchoolHolidayClient
         return result.OrderBy(h => h.From).ToList();
     }
 
-    private static string? PickName(JsonElement item)
+    internal static string? PickName(JsonElement item)
     {
         if (!item.TryGetProperty("name", out var names) || names.ValueKind != JsonValueKind.Array)
             return null;

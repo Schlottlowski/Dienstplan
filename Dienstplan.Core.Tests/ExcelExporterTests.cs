@@ -117,6 +117,47 @@ public class ExcelExporterTests
     }
 }
 
+public class ExcelExporterMacroTemplateTests
+{
+    [Fact]
+    public void ExportFromMacroTemplateProducesPlainXlsx()
+    {
+        var template = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "Dienstplan_Template_Makros_Repariert.xlsm"));
+        if (!File.Exists(template))
+            return;
+
+        var databasePath = Path.Combine(Path.GetTempPath(), $"dienstplan-export-{Guid.NewGuid():N}.db");
+        var outputPath = Path.Combine(Path.GetTempPath(), $"dienstplan-export-{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            using var database = new AppDatabase(databasePath);
+            database.SaveEmployee(new Employee("MA001", "Nicolai", true, "Vollzeit", 1));
+            new ExcelExporter(database).Export(new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31), outputPath, template);
+
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(outputPath))
+            {
+                Assert.DoesNotContain(zip.Entries, e => e.FullName.Contains("vbaProject", StringComparison.OrdinalIgnoreCase));
+                using var contentTypes = new StreamReader(zip.GetEntry("[Content_Types].xml")!.Open());
+                var text = contentTypes.ReadToEnd();
+                Assert.DoesNotContain("macroEnabled", text);
+                Assert.DoesNotContain("vbaProject", text);
+            }
+
+            using var workbook = new XLWorkbook(outputPath);
+            Assert.DoesNotContain(
+                workbook.Worksheets.SelectMany(s => s.CellsUsed(XLCellsUsedOptions.All)),
+                c => c.HasFormula);
+        }
+        finally
+        {
+            foreach (var path in new[] { databasePath, outputPath })
+                if (File.Exists(path))
+                    File.Delete(path);
+        }
+    }
+}
+
 public class ExportPeriodTests
 {
     [Fact]

@@ -5,6 +5,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media;
 using Dienstplan.Core;
 using Microsoft.Win32;
@@ -51,6 +52,12 @@ public partial class MainWindow : Window
 
         Closed += (_, _) => _database.Dispose();
         Closing += Window_Closing;
+        // Nur ein Tooltip gleichzeitig: öffnet ein Hover-Tooltip, wird der Klick-Tooltip geschlossen.
+        AddHandler(ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler((_, _) =>
+        {
+            if (_dateClickTip is not null)
+                _dateClickTip.IsOpen = false;
+        }), true);
         LoadEmployees();
         SeedDefaultEmployees();
         LoadMonth();
@@ -63,8 +70,18 @@ public partial class MainWindow : Window
     private async Task CheckHolidaysForYearChangeAsync()
     {
         var today = DateTime.Today;
+        var years = new[] { today.Year, today.Month >= 11 ? today.Year + 1 : today.Year }.Distinct().ToArray();
+        var publicHolidaysChanged = false;
+        foreach (var year in years)
+            publicHolidaysChanged |= await PublicHolidaySync.EnsureYearAsync(_database, year);
+        if (publicHolidaysChanged)
+        {
+            ScheduleGrid.CommitEdit(DataGridEditingUnit.Row, true);
+            LoadMonth();
+        }
+
         var holidays = _database.LoadHolidays();
-        var missing = new[] { today.Year, today.Month >= 11 ? today.Year + 1 : today.Year }
+        var missing = years
             .FirstOrDefault(year => !SchoolHolidayClient.HasHolidaysInYear(holidays, year));
         if (missing == 0)
             return;
@@ -281,6 +298,10 @@ public partial class MainWindow : Window
             _database.LoadHolidays(from, to),
             _database.LoadSchoolCinemaPeriods(from, to));
 
+        _publicHolidayDates = HolidayBonusPolicy.Enabled
+            ? _database.LoadPublicHolidays(from, to).Select(h => h.Date).ToHashSet()
+            : [];
+
         _latestChanges = CellChangeInfo.LatestByDate(_database.LoadChangeLog(5000));
         if (_isMatrixView)
             BuildMatrixView();
@@ -292,6 +313,7 @@ public partial class MainWindow : Window
     }
 
     private HolidayCalendar _holidayCalendar = new([]);
+    private HashSet<DateOnly> _publicHolidayDates = [];
 
     private IReadOnlyDictionary<DateOnly, ChangeLogEntry> _latestChanges = new Dictionary<DateOnly, ChangeLogEntry>();
 
@@ -306,7 +328,7 @@ public partial class MainWindow : Window
         ScheduleGrid.ClearValue(DataGrid.ColumnHeaderStyleProperty);
         ScheduleGrid.RowStyle = CreateRowStyle("IsWeekend", "IsHoliday", "IsToday");
 
-        ScheduleGrid.Columns.Add(CreateDateColumn("DateCellShift"));
+        ScheduleGrid.Columns.Add(CreateDateColumn("DateCellShift", nameof(ScheduleRow.DateTip), nameof(ScheduleRow.DateLevel)));
 
         var employees = new ObservableCollection<EmployeeChoice>
         {
@@ -321,14 +343,6 @@ public partial class MainWindow : Window
         ScheduleGrid.Columns.Add(CreateEmployeeColumn("Shift2Employee", "Schicht 2", employees,
             CreateShiftCellStyle("Shift2Employee", "Shift2Brush", "Shift2InkBrush")));
         ScheduleGrid.Columns.Add(CreateTextColumn("Shift2Time", "Zeit"));
-        ScheduleGrid.Columns.Add(new DataGridTextColumn
-        {
-            Header = "Änderung",
-            Binding = new Binding(nameof(ScheduleRow.ChangeSymbol)) { Mode = BindingMode.OneWay },
-            IsReadOnly = true,
-            ElementStyle = CreateHintStyle(nameof(ScheduleRow.ChangeTip)),
-            Width = new DataGridLength(70)
-        });
         ScheduleGrid.Columns.Add(new DataGridTextColumn
         {
             Header = "Hinweise",
@@ -360,13 +374,12 @@ public partial class MainWindow : Window
                 IsToday = date == DateOnly.FromDateTime(DateTime.Today),
                 HasEvents = _eventsByDate.ContainsKey(date),
                 DateTip = BuildDateTip(date),
+                DateLevel = GetDateLevel(date),
                 Shift1Employee = GetWorkEmployeeId(date, ShiftType.Shift1),
                 Shift1Time = FormatResolvedShift(resolved1),
                 Shift2Employee = GetWorkEmployeeId(date, ShiftType.Shift2),
                 Shift2Time = FormatResolvedShift(resolved2),
-                Hints = BuildHintText(date),
-                ChangeTip = BuildChangeTip(date),
-                ChangeSymbol = _latestChanges.ContainsKey(date) ? CellChangeInfo.Symbol : ""
+                Hints = BuildHintText(date)
             });
         }
     }
@@ -384,8 +397,7 @@ public partial class MainWindow : Window
         table.Columns.Add("__Warn", typeof(bool));
         table.Columns.Add("__Info", typeof(bool));
         table.Columns.Add("__Tip", typeof(string));
-        table.Columns.Add("__Log", typeof(string));
-        table.Columns.Add("__LogTip", typeof(string));
+        table.Columns.Add("__Level", typeof(string));
         foreach (var employee in _employees)
         {
             table.Columns.Add(employee.Id, typeof(string));
@@ -407,8 +419,7 @@ public partial class MainWindow : Window
             row["__Warn"] = false;
             row["__Info"] = false;
             row["__Tip"] = (object?)BuildDateTip(date) ?? DBNull.Value;
-            row["__Log"] = _latestChanges.ContainsKey(date) ? CellChangeInfo.Symbol : "";
-            row["__LogTip"] = (object?)BuildChangeTip(date) ?? DBNull.Value;
+            row["__Level"] = GetDateLevel(date);
             foreach (var employee in _employees)
             {
                 var timeLabel = "";
@@ -447,10 +458,8 @@ public partial class MainWindow : Window
         ScheduleGrid.RowHeight = double.NaN;
         ScheduleGrid.MinRowHeight = 38;
         ScheduleGrid.RowStyle = CreateRowStyle("[__Weekend]", "[__Holiday]", "[__Today]");
-        var dateColumn = CreateDateColumn("DateCellMatrix");
-        var dateCellStyle = new Style(typeof(DataGridCell), (Style)FindResource(typeof(DataGridCell)));
-        AddColumnSeparator(dateCellStyle);
-        dateColumn.CellStyle = dateCellStyle;
+        var dateColumn = CreateDateColumn("DateCellMatrix", "[__Tip]", "[__Level]");
+        AddColumnSeparator(dateColumn.CellStyle);
         ScheduleGrid.Columns.Add(dateColumn);
         var headerStyle = new Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader), (Style)FindResource(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader)));
         headerStyle.Setters.Add(new Setter(Control.BorderBrushProperty, FindResource("BorderBrush")));
@@ -494,14 +503,50 @@ public partial class MainWindow : Window
     private static bool IsWeekend(DateOnly date)
         => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
 
-    private DataGridTemplateColumn CreateDateColumn(string templateKey)
+    private DataGridTemplateColumn CreateDateColumn(string templateKey, string tipPath, string levelPath)
     {
+        var cellStyle = new Style(typeof(DataGridCell), (Style)FindResource(typeof(DataGridCell)));
+        cellStyle.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new Binding(tipPath)));
+        cellStyle.Setters.Add(new EventSetter(UIElement.PreviewMouseLeftButtonUpEvent,
+            new MouseButtonEventHandler(DateCell_Click)));
+        foreach (var (level, brushKey) in new[]
+                 {
+                     ("Holiday", "DateHolidayBrush"), ("Cinema", "DateCinemaBrush"),
+                     ("Warning", "DateWarningBrush"), ("Event", "DateEventBrush")
+                 })
+        {
+            var trigger = new DataTrigger { Binding = new Binding(levelPath), Value = level };
+            trigger.Setters.Add(new Setter(Control.BackgroundProperty, FindResource(brushKey)));
+            cellStyle.Triggers.Add(trigger);
+        }
+
         return new DataGridTemplateColumn
         {
             Header = "Tag",
             CellTemplate = (DataTemplate)FindResource(templateKey),
+            CellStyle = cellStyle,
             IsReadOnly = true,
-            Width = new DataGridLength(150)
+            Width = new DataGridLength(134),
+            MinWidth = 100
+        };
+    }
+
+    private ToolTip? _dateClickTip;
+
+    // Klick auf die Datumszelle zeigt den Tooltip dauerhaft bis zum nächsten Klick außerhalb.
+    private void DateCell_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not DataGridCell cell || cell.ToolTip is not string text || string.IsNullOrEmpty(text))
+            return;
+        if (_dateClickTip is not null)
+            _dateClickTip.IsOpen = false;
+        _dateClickTip = new ToolTip
+        {
+            Content = text,
+            PlacementTarget = cell,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            StaysOpen = false,
+            IsOpen = true
         };
     }
 
@@ -773,20 +818,36 @@ public partial class MainWindow : Window
                 : AssignmentKind.Work;
     }
 
+    // Tooltip je Tag; Reihenfolge = Priorität: Sonderveranstaltung > Warnung > Schulkinowoche > Ferien.
     private string? BuildDateTip(DateOnly date)
     {
-        var parts = new[] { _holidayCalendar.Describe(date), BuildEventTip(date) }
-            .Where(part => !string.IsNullOrEmpty(part));
-        return parts.Any() ? string.Join("\n", parts) : null;
+        var lines = new List<string>();
+        lines.AddRange(BuildEventLines(date));
+        lines.AddRange(_warningRows.Where(item => item.Date == date).Select(item => item.Message));
+        if (_holidayCalendar.IsSchoolCinemaWeek(date))
+            lines.Add("Schulkinowoche");
+        lines.AddRange(_holidayCalendar.NamesOn(date));
+        return lines.Count == 0 ? null : string.Join("\n", lines.Select(line => "- " + line));
     }
 
-    private string? BuildEventTip(DateOnly date)
+    private string GetDateLevel(DateOnly date)
+    {
+        if (_eventsByDate.ContainsKey(date))
+            return "Event";
+        if (_warningRows.Any(item => item.Date == date && item.Severity == RuleSeverity.Warning))
+            return "Warning";
+        if (_holidayCalendar.IsSchoolCinemaWeek(date))
+            return "Cinema";
+        return _holidayCalendar.IsHoliday(date) ? "Holiday" : "";
+    }
+
+    private IEnumerable<string> BuildEventLines(DateOnly date)
     {
         if (!_eventsByDate.TryGetValue(date, out var events))
-            return null;
-        return string.Join("\n", events.Select(item => item.StartTime is null
+            return [];
+        return events.Select(item => item.StartTime is null
             ? $"{item.Kind} · {item.Cinema} · Uhrzeit fehlt"
-            : $"{item.Kind} · {item.Cinema} · {item.StartTime.Value:h\\:mm}"));
+            : $"{item.Kind} · {item.Cinema} · {item.StartTime.Value:h\\:mm}");
     }
 
     private string BuildHintText(DateOnly date)
@@ -872,6 +933,8 @@ public partial class MainWindow : Window
         {
             row.HasWarning = warnedDates.Contains(row.Date);
             row.HasInfo = infoDates.Contains(row.Date);
+            row.DateTip = BuildDateTip(row.Date);
+            row.DateLevel = GetDateLevel(row.Date);
         }
         if (ScheduleGrid.ItemsSource is DataView view)
         {
@@ -884,6 +947,10 @@ public partial class MainWindow : Window
                     row["__Warn"] = warned;
                 if ((bool)row["__Info"] != info)
                     row["__Info"] = info;
+                if (!parsed)
+                    continue;
+                row["__Tip"] = (object?)BuildDateTip(date) ?? DBNull.Value;
+                row["__Level"] = GetDateLevel(date);
             }
         }
 
@@ -931,12 +998,15 @@ public partial class MainWindow : Window
                     EmployeeId = item.EmployeeId,
                     Kind = item.Kind
                 });
-            days.Add(calculator.CalculateDay(date, assignments, resolved));
+            days.Add(calculator.CalculateDay(
+                date, assignments, resolved, _employees,
+                HolidayBonusPolicy.IsBonusDay(date, _publicHolidayDates)));
         }
 
         var total = calculator.CalculatePeriod(days);
+        var bonusText = HolidayBonusPolicy.Enabled ? $", Zuschlag {total.BonusHours:0.##} h" : "";
         HoursSummaryText.Text =
-            $"Monatssumme: {total.TotalHours:0.##} h (gearbeitet {total.WorkedHours:0.##} h, Urlaub {total.VacationHours:0.##} h, Krank {total.SickHours:0.##} h)";
+            $"Monatssumme: {total.TotalHours:0.##} h (gearbeitet {total.WorkedHours:0.##} h, Urlaub {total.VacationHours:0.##} h, Krank {total.SickHours:0.##} h{bonusText})";
     }
 
     private void ScheduleGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
@@ -1783,10 +1853,32 @@ public sealed class ScheduleRow : INotifyPropertyChanged
     public bool IsToday { get; set; }
     public bool IsHoliday { get; set; }
     public bool HasEvents { get; set; }
-    public string? DateTip { get; set; }
+    public string? DateTip
+    {
+        get => _dateTip;
+        set
+        {
+            if (_dateTip == value)
+                return;
+            _dateTip = value;
+            OnPropertyChanged();
+        }
+    }
+
+    private string? _dateTip;
+    private string _dateLevel = "";
+    public string DateLevel
+    {
+        get => _dateLevel;
+        set
+        {
+            if (_dateLevel == value)
+                return;
+            _dateLevel = value;
+            OnPropertyChanged();
+        }
+    }
     public string Hints { get; set; } = "";
-    public string ChangeSymbol { get; set; } = "";
-    public string? ChangeTip { get; set; }
 
     public bool HasInfo
     {
